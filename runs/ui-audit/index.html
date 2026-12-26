@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin UI audit — before / after</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; background: #0d1014; color: #f2f1ea; }
+  h1 { font-size: 20px; } h2 { font-size: 15px; margin: 24px 0 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 6px; vertical-align: top; border: 1px solid #2b333d; }
+  img { width: 100%; height: auto; display: block; }
+  .label { font-weight: 600; padding: 6px; background: #151a20; }
+  .before { color: #ff7a45; } .after { color: #93a6ff; }
+</style>
+</head>
+<body>
+<h1>Admin UI audit — before / after (1280px, light + dark)</h1>
+<p>Left column: before. Right column: after. Guide lines removed on admin; home/archive unchanged.</p>
+<div id="grid"></div>
+<script>
+const ROUTES = ["home","archive","admin","login","settings","roster","topics","sprints","sprint-dates","stage-1","stage-2","lifecycle"];
+const grid = document.getElementById("grid");
+for (const theme of ["light","dark"]) {
+  const h = document.createElement("h2"); h.textContent = theme.toUpperCase(); grid.appendChild(h);
+  const table = document.createElement("table");
+  table.innerHTML = '<tr><th class="label">Route</th><th class="label before">Before</th><th class="label after">After</th></tr>';
+  for (const route of ROUTES) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="label">${route}</td>
+      <td><img loading="lazy" src="before/${route}-${theme}.png" alt="${route} before ${theme}"></td>
+      <td><img loading="lazy" src="after/${route}-${theme}.png" alt="${route} after ${theme}"></td>`;
+    table.appendChild(tr);
+  }
+  grid.appendChild(table);
+}
+</script>
+</body>
+</html>

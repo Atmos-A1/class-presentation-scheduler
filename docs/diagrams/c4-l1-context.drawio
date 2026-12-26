@@ -1,0 +1,19 @@
+<mxfile host="app.diagrams.net" modified="2026-12-26T00:00:00.000Z" agent="OpenCode" version="24.7.17" type="device">
+  <diagram name="C4 L1 — System context">
+    <mxGraphModel dx="1400" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1400" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+    <mxCell id="cps" value="Class Presentation Scheduler&lt;br&gt;Public timetable + owner admin&lt;br&gt;(Next.js 16)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="560" y="280" width="380" height="180" as="geometry" /></mxCell>
+    <mxCell id="owner" value="Owner&lt;br&gt;Single site administrator" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;" vertex="1" parent="1"><mxGeometry x="120" y="160" width="40" height="80" as="geometry" /></mxCell>
+    <mxCell id="visitor" value="Visitor&lt;br&gt;Public site visitor" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;" vertex="1" parent="1"><mxGeometry x="120" y="420" width="40" height="80" as="geometry" /></mxCell>
+    <mxCell id="db" value="&amp;lt;&amp;lt;external&amp;gt;&amp;gt;&lt;br&gt;Supabase Postgres&lt;br&gt;9 tables, RLS deny-by-default" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;dashed=1;" vertex="1" parent="1"><mxGeometry x="1180" y="220" width="260" height="90" as="geometry" /></mxCell>
+    <mxCell id="ai" value="&amp;lt;&amp;lt;external&amp;gt;&amp;gt;&lt;br&gt;DeepSeek API&lt;br&gt;topic drafts / draw hints" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;dashed=1;" vertex="1" parent="1"><mxGeometry x="1180" y="420" width="260" height="90" as="geometry" /></mxCell>
+    <mxCell id="e1" value="manages settings, roster, sprints, draws, publish" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="cps"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="e2" value="views current/archive schedule and briefs" style="endArrow=open;html=1;" edge="1" parent="1" source="visitor" target="cps"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="e3" value="SQL via Drizzle (service role)" style="endArrow=open;html=1;" edge="1" parent="1" source="cps" target="db"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="e4" value="HTTPS chat/completions (optional)" style="endArrow=open;html=1;" edge="1" parent="1" source="cps" target="ai"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

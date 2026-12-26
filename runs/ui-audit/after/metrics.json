@@ -1,0 +1,170 @@
+[
+  {
+    "route": "/",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/archive",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/login",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/settings",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/roster",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/topics",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/sprints",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/sprint-dates",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/stage-1",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/stage-2",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/sprint-lifecycle",
+    "theme": "light",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/archive",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/login",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/settings",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/roster",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/topics",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/sprints",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/sprint-dates",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/stage-1",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/stage-2",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  },
+  {
+    "route": "/admin/sprint-lifecycle",
+    "theme": "dark",
+    "overflow": 0,
+    "guides": 0,
+    "clipped": 0
+  }
+]

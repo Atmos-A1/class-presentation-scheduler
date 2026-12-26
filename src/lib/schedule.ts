@@ -1,0 +1,240 @@
+import type {
+  Sprint,
+  PublicSchedule,
+  Slot,
+  WeekGroup,
+} from "@/types/schedule";
+
+export const REVEAL_DAYS_BEFORE_END = 3;
+
+const MS_PER_DAY = 86_400_000;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseIsoDate(date: string): Date {
+  if (!ISO_DATE_PATTERN.test(date)) {
+    throw new Error(`Invalid ISO date: ${date}`);
+  }
+  const parsed = new Date(`${date}T12:00:00.000Z`);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== date
+  ) {
+    throw new Error(`Invalid ISO date: ${date}`);
+  }
+  return parsed;
+}
+
+const WEEKDAY_SHORT = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  timeZone: "UTC",
+});
+const DAY_NUMERIC = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  timeZone: "UTC",
+});
+const MONTH_SHORT = new Intl.DateTimeFormat("en-GB", {
+  month: "short",
+  timeZone: "UTC",
+});
+
+/** Adds calendar days to an ISO date (`YYYY-MM-DD`) without timezone drift. */
+export function addDays(date: string, days: number): string {
+  const next = new Date(parseIsoDate(date).getTime() + days * MS_PER_DAY);
+  return next.toISOString().slice(0, 10);
+}
+
+/** Returns Monday = 0 through Sunday = 6 for an ISO calendar date. */
+export function getWeekdayIndex(date: string): number {
+  return (parseIsoDate(date).getUTCDay() + 6) % 7;
+}
+
+/** Returns true when an ISO calendar date falls Monday to Friday. */
+export function isWeekday(date: string): boolean {
+  return getWeekdayIndex(date) < 5;
+}
+
+/** Builds consecutive weekday dates, skipping weekends from the given start. */
+export function buildWeekdayDates(startDate: string, count: number): string[] {
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error("count must be a positive integer");
+  }
+  const dates: string[] = [];
+  let cursor = startDate;
+  parseIsoDate(cursor);
+  while (dates.length < count) {
+    if (isWeekday(cursor)) {
+      dates.push(cursor);
+    }
+    cursor = addDays(cursor, 1);
+  }
+  return dates;
+}
+
+/** Formats an ISO date as a short English weekday, e.g. `Tue`. */
+export function formatWeekdayShort(date: string): string {
+  return WEEKDAY_SHORT.format(parseIsoDate(date));
+}
+
+/** Formats an ISO date as its day of the month, e.g. `31`. */
+export function formatDayNumber(date: string): string {
+  return DAY_NUMERIC.format(parseIsoDate(date));
+}
+
+/** Formats an ISO date as a short English month, e.g. `Mar`. */
+export function formatMonthShort(date: string): string {
+  return MONTH_SHORT.format(parseIsoDate(date));
+}
+
+/** Formats an ISO date as `Tue 31 Mar` for labels and metadata. */
+export function formatFullDate(date: string): string {
+  return `${formatWeekdayShort(date)} ${formatDayNumber(date)} ${formatMonthShort(date)}`;
+}
+
+/** Formats a compact day-and-month range, adding years when they differ. */
+export function formatDateRange(startDate: string, endDate: string): string {
+  parseIsoDate(endDate);
+  if (startDate === endDate) {
+    return `${formatDayNumber(startDate)} ${formatMonthShort(startDate)}`;
+  }
+
+  const startYear = startDate.slice(0, 4);
+  const endYear = endDate.slice(0, 4);
+  if (startDate.slice(0, 7) === endDate.slice(0, 7)) {
+    return `${formatDayNumber(startDate)}–${formatDayNumber(endDate)} ${formatMonthShort(endDate)}`;
+  }
+  if (startYear === endYear) {
+    return `${formatDayNumber(startDate)} ${formatMonthShort(startDate)} – ${formatDayNumber(endDate)} ${formatMonthShort(endDate)}`;
+  }
+  return `${formatDayNumber(startDate)} ${formatMonthShort(startDate)} ${startYear} – ${formatDayNumber(endDate)} ${formatMonthShort(endDate)} ${endYear}`;
+}
+
+/** Formats a sprint's date range, always including a single year when both dates share it. */
+export function formatSprintRange(startDate: string, endDate: string): string {
+  const range = formatDateRange(startDate, endDate);
+  return startDate.slice(0, 4) === endDate.slice(0, 4)
+    ? `${range} ${startDate.slice(0, 4)}`
+    : range;
+}
+
+/** Resolves "today" as an ISO calendar date in the class timezone. */
+export function getTodayInTimeZone(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  if (!year || !month || !day) {
+    throw new Error("Could not resolve the local calendar date");
+  }
+  return `${year}-${month}-${day}`;
+}
+
+/** Groups date-sorted slots into numbered Monday-based weeks. */
+export function groupSlotsByWeek(slots: Slot[]): WeekGroup[] {
+  const sorted = [...slots].sort((a, b) => a.date.localeCompare(b.date));
+  const groups: WeekGroup[] = [];
+  let lastWeekKey: string | null = null;
+
+  for (const slot of sorted) {
+    const weekKey = addDays(slot.date, -getWeekdayIndex(slot.date));
+    if (weekKey !== lastWeekKey) {
+      groups.push({
+        weekNumber: groups.length + 1,
+        startDate: slot.date,
+        endDate: slot.date,
+        slots: [slot],
+      });
+      lastWeekKey = weekKey;
+      continue;
+    }
+    const group = groups[groups.length - 1];
+    group.endDate = slot.date;
+    group.slots.push(slot);
+  }
+
+  return groups;
+}
+
+/** Counts slots marked complete in a sprint. */
+export function getCompletedCount(sprint: Sprint): number {
+  return sprint.slots.filter((slot) => slot.completed).length;
+}
+
+/** Returns whole-number completion between 0 and 100 for a sprint. */
+export function getProgressPercent(sprint: Sprint): number {
+  if (sprint.slotCount <= 0) {
+    return 0;
+  }
+  const percent = Math.round((getCompletedCount(sprint) / sprint.slotCount) * 100);
+  return Math.max(0, Math.min(100, percent));
+}
+
+/** Finds the earliest incomplete dated slot, including overdue slots. */
+export function findNextSlot(sprint: Sprint): Slot | null {
+  const next = [...sprint.slots]
+    .filter((slot) => Boolean(slot.date))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .find((slot) => !slot.completed);
+  return next ?? null;
+}
+
+/** Reveals the next sprint `revealDays` calendar days (default 3) before the current sprint ends. */
+export function isUpNextRevealed(
+  today: string,
+  currentEndDate: string,
+  revealDays: number = REVEAL_DAYS_BEFORE_END,
+): boolean {
+  return today >= addDays(currentEndDate, -revealDays);
+}
+
+function comparePublishedSprints(a: Sprint, b: Sprint): number {
+  return a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id);
+}
+
+/** Builds the public schedule view model: current sprint, revealed next sprint, next slot, and archive. */
+export function selectSchedule(
+  sprints: Sprint[],
+  courseTitle: string,
+  timezone: string,
+  today: string,
+  revealLeadDays: number = REVEAL_DAYS_BEFORE_END,
+): PublicSchedule {
+  const published = sprints
+    .filter((sprint) => sprint.status === "published")
+    .sort(comparePublishedSprints);
+  const current = published[0] ?? null;
+  const candidateNext = published[1] ?? null;
+  const currentIsTimed = Boolean(current && current.slots.every((slot) => slot.date));
+  const candidateNextIsTimed = Boolean(
+    candidateNext && candidateNext.slots.length > 0 && candidateNext.slots.every((slot) => slot.date),
+  );
+  const upNext =
+    current &&
+    currentIsTimed &&
+    candidateNext &&
+    candidateNextIsTimed &&
+    isUpNextRevealed(today, current.endDate, revealLeadDays)
+      ? candidateNext
+      : null;
+  const archive = sprints
+    .filter((sprint) => sprint.status === "archived")
+    .sort(
+      (a, b) =>
+        b.endDate.localeCompare(a.endDate) ||
+        b.startDate.localeCompare(a.startDate),
+    );
+
+  return {
+    courseTitle,
+    timezone,
+    today,
+    current,
+    upNext,
+    nextSlot: current ? findNextSlot(current) : null,
+    archive,
+  };
+}

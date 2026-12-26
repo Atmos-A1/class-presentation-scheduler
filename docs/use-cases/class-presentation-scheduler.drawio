@@ -1,0 +1,69 @@
+<mxfile host="app.diagrams.net" modified="2026-12-26T00:00:00.000Z" agent="OpenCode" version="24.7.17" type="device">
+  <diagram name="Use cases — Class Presentation Scheduler">
+    <mxGraphModel dx="1400" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1400" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+    <mxCell id="sys" value="Class Presentation Scheduler" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeWidth=2;" vertex="1" parent="1"><mxGeometry x="300" y="30" width="1080" height="1400" as="geometry" /></mxCell>
+    <mxCell id="owner" value="Owner" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;" vertex="1" parent="1"><mxGeometry x="110" y="380" width="40" height="80" as="geometry" /></mxCell>
+    <mxCell id="visitor" value="Visitor" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;" vertex="1" parent="1"><mxGeometry x="110" y="1220" width="40" height="80" as="geometry" /></mxCell>
+    <mxCell id="db" value="&amp;lt;&amp;lt;external&amp;gt;&amp;gt;&lt;br&gt;Supabase Postgres" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;dashed=1;" vertex="1" parent="1"><mxGeometry x="1460" y="280" width="220" height="70" as="geometry" /></mxCell>
+    <mxCell id="ai" value="&amp;lt;&amp;lt;external&amp;gt;&amp;gt;&lt;br&gt;DeepSeek API" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;dashed=1;" vertex="1" parent="1"><mxGeometry x="1460" y="560" width="220" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc01" value="UC-01 Authenticate owner" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="70" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc02" value="UC-02 Configure site settings" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="170" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc03" value="UC-03 Manage presenters" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="270" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc04" value="UC-04 Create sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="370" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc05" value="UC-05 Add topic manually" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="470" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc06" value="UC-06 Copy topics from past sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="570" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc07" value="UC-07 Generate topic drafts (DeepSeek)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="670" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc08" value="UC-08 Run Stage 1 draw" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="770" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc09" value="UC-09 Manage sprint dates" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="870" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc10" value="UC-10 Override assignments" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="970" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc11" value="UC-11 Publish sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="1070" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc12" value="UC-12 Unpublish sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="70" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc13" value="UC-13 Mark slot done" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="170" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc14" value="UC-14 Undo slot completion" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="270" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc15" value="UC-15 Archive sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="370" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc16" value="UC-16 Reopen archive" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="470" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc17" value="UC-17 Soft-remove sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="570" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc18" value="UC-18 Restore sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="670" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc19" value="UC-19 Hard-delete draft sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="770" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc20" value="UC-20 Log out" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="870" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc24" value="UC-24 Validate publish gate" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="740" y="1070" width="330" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc21" value="UC-21 View current schedule (or topics TBA)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="1180" width="360" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc22" value="UC-22 View past sprints archive" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="1180" width="360" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc23" value="UC-23 Open topic brief" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="340" y="1280" width="360" height="70" as="geometry" /></mxCell>
+    <mxCell id="uc25" value="UC-25 View up-next sprint" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#1b36d8;" vertex="1" parent="1"><mxGeometry x="840" y="1280" width="360" height="70" as="geometry" /></mxCell>
+    <mxCell id="a_owner" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc01"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_visitor" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="visitor" target="uc21"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_02" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc02"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_03" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc03"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_04" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc04"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_05" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc05"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_06" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc06"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_07" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc07"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_08" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc08"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_09" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc09"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_10" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc10"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_11" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc11"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_12" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc12"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_13" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc13"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_14" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc14"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_15" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc15"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_16" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc16"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_17" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc17"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_18" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc18"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_19" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc19"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_20" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc20"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_owner_24" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="owner" target="uc24"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_visitor_22" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="visitor" target="uc22"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_visitor_23" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="visitor" target="uc23"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="a_visitor_25" value="" style="endArrow=open;html=1;" edge="1" parent="1" source="visitor" target="uc25"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="r_inc" value="&amp;lt;&amp;lt;include&amp;gt;&amp;gt;" style="endArrow=open;dashed=1;html=1;edgeLabel;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="uc11" target="uc24"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="r_db1" value="reads / writes" style="endArrow=open;html=1;" edge="1" parent="1" source="uc02" target="db"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="r_db2" value="cached reads" style="endArrow=open;html=1;" edge="1" parent="1" source="uc21" target="db"><mxGeometry relative="1" as="geometry" /></mxCell>
+    <mxCell id="r_ai" value="draft prompts" style="endArrow=open;html=1;" edge="1" parent="1" source="uc07" target="ai"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -69,5 +69,15 @@ Archiving requires all slots completed; writes `presenter_name_snapshot`, `topic
 All mutating actions write `audit_log` best-effort (never fails the primary action). `audit_log.sprint_id` is nulled when a draft sprint is hard-deleted.
 
 ## Known limitations
-- No deployment to Vercel yet; production env vars/backups runbook still pending.
+- Deployed to Vercel: https://class-presentation-scheduler-inception-projects1.vercel.app (see `runs/m5-deployment.md`). No custom domain configured.
 - DeepSeek generation path requires outbound network + valid key (`DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL`; configured in local `.env`, must be set in hosting env on deploy); local manual entry and local balanced/random draws work without it.
+
+## Backups, restore & monitoring (Vercel + Supabase)
+- **Database backups:** Supabase project `class-presentation-scheduler` (ref `tmlgwctkuksqhzrcjeol`, eu-west-1). Use Supabase Dashboard → Database → Backups for scheduled/PITR backups where the plan supports it; additionally take a logical dump before any destructive migration:
+  ```
+  pg_dump --no-owner --no-privileges "$DATABASE_URL" > backup-$(date +%F).sql
+  ```
+  (`DATABASE_URL` is the transaction pooler; for large dumps use the direct database connection string from the Supabase dashboard.)
+- **Restore:** restore into a scratch database first, verify row counts for the 9 tables and that `site_settings` has one row, then restore into production with `psql "$DATABASE_URL" -f backup-YYYY-MM-DD.sql`. RLS is deny-by-default on all 9 tables; app writes use the service-role connection only from server actions.
+- **Secret rotation:** `ADMIN_SESSION_SECRET`, `ADMIN_PASSPHRASE_HASH` (generate with `node scripts/hash-passphrase.cjs "<phrase>"`), `DATABASE_URL`, `DEEPSEEK_API_KEY` live as Vercel project environment variables (`production`, `preview`, `development`). Rotate in Vercel → Project Settings → Environment Variables, then redeploy.
+- **Monitoring:** Vercel → Project → Observability / Runtime Logs for server-action and SSR errors; check `get_runtime_errors` via Vercel MCP after deploys. Production smoke test: `GET /` (empty state or published schedule), `GET /archive`, `GET /admin` (307 → `/admin/login?from=%2Fadmin`), `GET /favicon.ico` (200), no console errors, no `/preview/*` routes.

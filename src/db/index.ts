@@ -8,7 +8,17 @@ import * as schema from "./schema";
 const url = process.env.DATABASE_URL;
 
 export const db = url
-  ? drizzle(postgres(url, { prepare: false }), { schema })
+  ? drizzle(
+      postgres(url, {
+        // Supabase transaction pooler: no prepared statements; fail fast if the
+        // pooler is unreachable so a request cannot hang until the platform timeout.
+        prepare: false,
+        connect_timeout: 10,
+        idle_timeout: 20,
+        max: 3,
+      }),
+      { schema },
+    )
   : null;
 
 export type Db = NonNullable<typeof db>;

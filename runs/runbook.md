@@ -69,7 +69,7 @@ Archiving requires all slots completed; writes `presenter_name_snapshot`, `topic
 All mutating actions write `audit_log` best-effort (never fails the primary action). `audit_log.sprint_id` is nulled when a draft sprint is hard-deleted.
 
 ## Known limitations
-- Deployed to Vercel: https://class-presentation-scheduler-inception-projects1.vercel.app (see `runs/m5-deployment.md`). No custom domain configured.
+- Deployed to Vercel: https://orionpresentations.vercel.app (see `runs/m5-deployment.md`). No custom domain configured.
 - DeepSeek generation path requires outbound network + valid key (`DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL`; configured in local `.env`, must be set in hosting env on deploy); local manual entry and local balanced/random draws work without it.
 
 ## Backups, restore & monitoring (Vercel + Supabase)

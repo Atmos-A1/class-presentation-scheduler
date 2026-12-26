@@ -1,8 +1,8 @@
 # M5 Deployment Evidence (2026-12-26)
 
 ## Targets
-- **Production URL:** https://class-presentation-scheduler-inception-projects1.vercel.app
-- **Vercel:** team `InceptionProjects` (`team_XcXPLBd7cn2ThOEpEGcAJNlv`), project `class-presentation-scheduler` (`prj_BZsPLucNBkiebeYiCuk3kAfZ3gOw`), framework Next.js 16, production branch `main`, deployment `dpl_FkoGPwKGR81GAXwrCga6LFpVYSqg` (`READY`).
+- **Production URL:** https://orionpresentations.vercel.app
+- **Vercel:** team `InceptionProjects` (`team_XcXPLBd7cn2ThOEpEGcAJNlv`), project `class-presentation-scheduler` (`prj_BZsPLucNBkiebeYiCuk3kAfZ3gOw`), framework Next.js 16, production branch `main`; custom production alias `orionpresentations.vercel.app` (`READY`).
 - **Git:** https://github.com/Atmos-A1/class-presentation-scheduler (public, commit `7f9e5a3` — first commit, no `.env` or secrets tracked).
 - **Database:** existing Supabase `class-presentation-scheduler` (ref `tmlgwctkuksqhzrcjeol`, eu-west-1); empty except `site_settings` (ADR-009). No migration needed.
 

@@ -60,15 +60,11 @@ async function loadSprint(id: string) {
 const ARCHIVED_ERROR = "Archived sprints are read-only. Reopen the sprint to make changes.";
 async function loadHolidayDates(): Promise<string[]> {
   if (!db) return [];
-  try {
-    const rows = await db
-      .select({ date: public_holidays.date })
-      .from(public_holidays)
-      .orderBy(public_holidays.date);
-    return rows.map((row) => row.date);
-  } catch {
-    return [];
-  }
+  const rows = await db
+    .select({ date: public_holidays.date })
+    .from(public_holidays)
+    .orderBy(public_holidays.date);
+  return rows.map((row) => row.date);
 }
 
 
@@ -1384,16 +1380,24 @@ export async function completeSlotDb(slotId: string, when: string): Promise<{ su
   if (!db) return { success: false, error: "Database not configured." };
   const [slot] = await db.select().from(slots).where(eq(slots.id, slotId)).limit(1);
   if (!slot) return { success: false, error: "Slot not found." };
-  const sprint = await loadSprint(slot.sprint_id);
-  if (!sprint) return { success: false, error: "Sprint not found." };
-  if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
-  if (slot.completed_at) return { success: true };
   try {
     const completedAt = when || nowIso();
-    await db
-      .update(slots)
-      .set({ completed_at: completedAt, updated_at: nowIso() })
-      .where(eq(slots.id, slotId));
+    await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(sprints)
+        .where(eq(sprints.id, slot.sprint_id))
+        .limit(1)
+        .for("update");
+      if (!locked) throw new Error("Sprint not found.");
+      if (locked.status === "archived") throw new Error(ARCHIVED_ERROR);
+      const [fresh] = await tx.select().from(slots).where(eq(slots.id, slotId)).limit(1);
+      if (fresh?.completed_at) return;
+      await tx
+        .update(slots)
+        .set({ completed_at: completedAt, updated_at: nowIso() })
+        .where(eq(slots.id, slotId));
+    });
     await writeAuditLog("slot.complete", slot.sprint_id, { slotId });
     await revalidatePublic();
     return { success: true };
@@ -1407,14 +1411,21 @@ export async function undoSlotCompletion(slotId: string): Promise<{ success: boo
   if (!db) return { success: false, error: "Database not configured." };
   const [slot] = await db.select().from(slots).where(eq(slots.id, slotId)).limit(1);
   if (!slot) return { success: false, error: "Slot not found." };
-  const sprint = await loadSprint(slot.sprint_id);
-  if (!sprint) return { success: false, error: "Sprint not found." };
-  if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
   try {
-    await db
-      .update(slots)
-      .set({ completed_at: null, updated_at: nowIso() })
-      .where(eq(slots.id, slotId));
+    await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(sprints)
+        .where(eq(sprints.id, slot.sprint_id))
+        .limit(1)
+        .for("update");
+      if (!locked) throw new Error("Sprint not found.");
+      if (locked.status === "archived") throw new Error(ARCHIVED_ERROR);
+      await tx
+        .update(slots)
+        .set({ completed_at: null, updated_at: nowIso() })
+        .where(eq(slots.id, slotId));
+    });
     await writeAuditLog("slot.undo", slot.sprint_id, { slotId });
     await revalidatePublic();
     return { success: true };

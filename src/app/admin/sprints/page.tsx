@@ -25,17 +25,6 @@ export default function SprintsPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  async function load() {
-    try {
-      const rows = await listSprints();
-      setSprints(rows);
-    } catch {
-      setError("Could not load sprints. Sign in again and retry.");
-    } finally {
-      setLoaded(true);
-    }
-  }
-
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -54,18 +43,30 @@ export default function SprintsPage() {
   }, []);
 
   async function handleRemove(id: string) {
+    if (busy) return;
+    const previous = sprints;
+    const target = sprints.find((row) => row.id === id);
+    // Drafts hard-delete; others soft-remove. Drop/mark locally first.
+    if (target?.status === "draft") {
+      setSprints((rows) => rows.filter((row) => row.id !== id));
+    } else {
+      setSprints((rows) =>
+        rows.map((row) => (row.id === id ? { ...row, removed_at: new Date().toISOString() } : row)),
+      );
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const result = await removeSprint(id);
       if (!result.success) {
+        setSprints(previous);
         setError(result.error ?? "Could not remove sprint.");
         return;
       }
       setMessage(result.soft ? "Sprint removed (restorable)." : "Draft sprint deleted.");
-      await load();
     } catch {
+      setSprints(previous);
       setError("Could not remove sprint. Sign in again and retry.");
     } finally {
       setBusy(false);
@@ -73,18 +74,24 @@ export default function SprintsPage() {
   }
 
   async function handleRestore(id: string) {
+    if (busy) return;
+    const previous = sprints;
+    setSprints((rows) =>
+      rows.map((row) => (row.id === id ? { ...row, removed_at: null } : row)),
+    );
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const result = await restoreSprint(id);
       if (!result.success) {
+        setSprints(previous);
         setError(result.error ?? "Could not restore sprint.");
         return;
       }
       setMessage("Sprint restored.");
-      await load();
     } catch {
+      setSprints(previous);
       setError("Could not restore sprint. Sign in again and retry.");
     } finally {
       setBusy(false);
@@ -143,14 +150,15 @@ export default function SprintsPage() {
                     onConfirm={() => handleRemove(sprint.id)}
                   />
                 ) : (
-                  <button
-                    type="button"
+                  <ConfirmButton
+                    label={C2_COPY.admin.confirm.removeSprint.label}
+                    confirmLabel={C2_COPY.admin.confirm.removeSprint.confirmLabel}
+                    cancelLabel={C2_COPY.admin.confirm.cancel}
+                    message={C2_COPY.admin.confirm.removeSprint.message(sprint.name)}
                     className="c2-btn c2-btn--secondary"
                     disabled={busy}
-                    onClick={() => void handleRemove(sprint.id)}
-                  >
-                    Remove
-                  </button>
+                    onConfirm={() => handleRemove(sprint.id)}
+                  />
                 )}
               </li>
             ))}

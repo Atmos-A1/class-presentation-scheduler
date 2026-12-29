@@ -75,7 +75,7 @@ export function C2Timetable({
       ) : null}
       {weeks.map((week) => (
         <div key={`${week.slots[0].id}-week`} className="c2-week">
-          <div className="c2-week-head" data-c2-reveal>
+          <div className="c2-week-head" data-c2-reveal suppressHydrationWarning>
             <div className="c2-week-id">
               <span aria-hidden="true" className="c2-week-chip">
                 {C2_COPY.weekChip(week.weekNumber)}
@@ -110,6 +110,7 @@ export function C2Timetable({
                   key={slot.id}
                   className="c2-row-item"
                   data-c2-reveal
+          suppressHydrationWarning
                 >
                   <C2SlotButton
                     slot={slot}

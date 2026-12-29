@@ -15,7 +15,9 @@ export const db = url
         prepare: false,
         connect_timeout: 10,
         idle_timeout: 20,
-        max: 3,
+        query_timeout: 20,
+        cancel_timeout: 5,
+        max: 5,
       }),
       { schema },
     )

@@ -73,11 +73,22 @@ All mutating actions write `audit_log` best-effort (never fails the primary acti
 - DeepSeek generation path requires outbound network + valid key (`DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL`; configured in local `.env`, must be set in hosting env on deploy); local manual entry and local balanced/random draws work without it.
 
 ## Backups, restore & monitoring (Vercel + Supabase)
-- **Database backups:** Supabase project `class-presentation-scheduler` (ref `tmlgwctkuksqhzrcjeol`, eu-west-1). Use Supabase Dashboard → Database → Backups for scheduled/PITR backups where the plan supports it; additionally take a logical dump before any destructive migration:
+- **Database backups:** Supabase project `class-presentation-scheduler` (ref `tmlgwctkuksqhzrcjeol`, eu-west-1). Confirm Supabase scheduled/PITR backups are enabled for the project. Before any destructive migration, dump through the libpq service `cps_direct` (direct non-pooler connection; password in `~/.pgpass`, service in `~/.pg_service.conf`, both mode 600) to a directory outside the repo:
+  ```bash
+  set -euo pipefail
+  umask 077
+  backup_dir="$HOME/backups/class-presentation-scheduler"
+  install -d -m 700 "$backup_dir"
+  pg_dump --dbname="service=cps_direct" --format=custom --no-owner \
+    --file="$backup_dir/backup-$(date +%Y%m%dT%H%M%S).dump"
   ```
-  pg_dump --no-owner --no-privileges "$DATABASE_URL" > backup-$(date +%F).sql
+  Never put the URL in argv or output. `--no-owner` omits ownership; grants stay in the dump (`--no-privileges` is not used).
+- **Restore loses later writes:** take a safety dump of current production first and record the cutoff before restoring.
+- **Restore:** restore into the scratch service `cps_restore` first, which needs every role named in the dump:
+  ```bash
+  pg_restore --dbname="service=cps_restore" --clean --if-exists --no-owner \
+    --exit-on-error "$backup_dir/backup-YYYYMMDDTHHMMSS.dump"
   ```
-  (`DATABASE_URL` is the transaction pooler; for large dumps use the direct database connection string from the Supabase dashboard.)
-- **Restore:** restore into a scratch database first, verify row counts for the 9 tables and that `site_settings` has one row, then restore into production with `psql "$DATABASE_URL" -f backup-YYYY-MM-DD.sql`. RLS is deny-by-default on all 9 tables; app writes use the service-role connection only from server actions.
+  Verify row counts for the 9 tables, the single `site_settings` row, `relrowsecurity = true` on all 9 tables, policy/ownership/grant parity, service-role access, and denial for a non-bypass client role. RLS is deny-by-default on all 9 tables; app writes use the service-role connection only from server actions. Only then restore production with approval.
 - **Secret rotation:** `ADMIN_SESSION_SECRET`, `ADMIN_PASSPHRASE_HASH` (generate with `node scripts/hash-passphrase.cjs "<phrase>"`), `DATABASE_URL`, `DEEPSEEK_API_KEY` live as Vercel project environment variables (`production`, `preview`, `development`). Rotate in Vercel → Project Settings → Environment Variables, then redeploy.
 - **Monitoring:** Vercel → Project → Observability / Runtime Logs for server-action and SSR errors (Hobby retains 1h of runtime logs); check `get_runtime_errors` via Vercel MCP after deploys. `GET /api/health` → `{"ok":true}` is a DB-free liveness probe for an external uptime monitor (5-min ping also keeps the Hobby function warm). Production smoke test: `GET /` (empty state or published schedule), `GET /archive`, `GET /admin` (307 → `/admin/login?from=%2Fadmin`), `GET /favicon.ico` (200), no console errors, no `/preview/*` routes.

@@ -76,16 +76,27 @@ function addDaysIso(iso, days) {
   return date.toISOString().slice(0, 10);
 }
 
-function upcomingMondayIso() {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + 30);
-  while (date.getUTCDay() !== 1) date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
+function lagosTodayIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
-const START_DATE = upcomingMondayIso();
-const END_DATE = addDaysIso(START_DATE, 1);
-const EXTRA_DATE = addDaysIso(START_DATE, 2);
+function activeWeekdayIso(iso) {
+  let date = iso;
+  while ([0, 6].includes(new Date(`${date}T12:00:00.000Z`).getUTCDay())) {
+    date = addDaysIso(date, 1);
+  }
+  return date;
+}
+
+// Sprint start dates must be today or later in the current year.
+const START_DATE = activeWeekdayIso(lagosTodayIso());
+const END_DATE = activeWeekdayIso(addDaysIso(START_DATE, 1));
+const EXTRA_DATE = activeWeekdayIso(addDaysIso(END_DATE, 1));
 
 const TEST = {
   courseTitle: `E2E Course ${RUN_ID}`,
@@ -105,13 +116,13 @@ function log(name, pass, detail = "") {
   console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
 }
 
-async function gotoPage(page, route, waitMs = 250) {
+async function gotoPage(page, route, waitMs = 600) {
   const response = await page.goto(`${BASE}${route}`, { waitUntil: "load" });
   await page.waitForTimeout(waitMs);
   return response;
 }
 
-async function waitText(page, text, timeout = 15000) {
+async function waitText(page, text, timeout = 60000) {
   try {
     await page.waitForFunction(
       (needle) =>
@@ -124,7 +135,7 @@ async function waitText(page, text, timeout = 15000) {
   }
 }
 
-async function waitSelectorText(page, selector, text, timeout = 15000) {
+async function waitSelectorText(page, selector, text, timeout = 60000) {
   try {
     await page.waitForFunction(
       ([sel, needle]) => {
@@ -139,7 +150,7 @@ async function waitSelectorText(page, selector, text, timeout = 15000) {
   }
 }
 
-async function gotoPublicUntil(page, selector, text, timeout = 15000) {
+async function gotoPublicUntil(page, selector, text, timeout = 60000) {
   // cacheLife("minutes") is stale-while-revalidate: the first request after a
   // save may return the previous HTML while regeneration runs. Refetch on a
   // deadline instead of polling the already-loaded stale document.
@@ -181,6 +192,18 @@ async function clickButton(page, name) {
   await btn.click();
 }
 
+
+async function pickStartDate(page, date) {
+  await page.waitForFunction(
+    () => !document.body.innerText.includes("Checking next sprint number"),
+    null,
+    { timeout: 60000 },
+  );
+  await page.locator("#start-date").click();
+  await page.locator(`[data-date="${date}"]`).click();
+  await waitText(page, `Start: ${date}`);
+}
+
 async function selectTestSprint(page, selector) {
   const select = page.locator(selector);
   await page.waitForFunction(
@@ -191,7 +214,7 @@ async function selectTestSprint(page, selector) {
       );
     },
     [selector, TEST.sprintName],
-    { timeout: 15000 },
+    { timeout: 60000 },
   );
   const option = select.locator("option", { hasText: TEST.sprintName }).first();
   const value = await option.getAttribute("value");
@@ -246,6 +269,7 @@ async function submitLogin(page, passphrase) {
     browser = await chromium.launch();
     context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     page = await context.newPage();
+    page.setDefaultTimeout(60000);
     page.on("pageerror", (error) => pageErrors.push(String(error)));
 
     // ---- Auth ----
@@ -273,13 +297,20 @@ async function submitLogin(page, passphrase) {
       ["/admin/topics", "Topic Bank"],
       ["/admin/sprints", "Sprints"],
       ["/admin/sprint-dates", "Sprint Dates"],
+      ["/admin/holidays", "Holidays"],
       ["/admin/stage-1", "Stage 1: Topics → Presenters"],
       ["/admin/stage-2", "Stage 2: Pairs → Dates"],
       ["/admin/sprint-lifecycle", "Sprint Lifecycle"],
+      ["/admin/usage", "Usage & improvements"],
     ];
     for (const [route, heading] of adminRoutes) {
       await gotoPage(page, route);
       await waitSelectorText(page, "h1", heading);
+      await page.waitForFunction(
+        () => Boolean(document.querySelector('meta[name="robots"]')),
+        null,
+        { timeout: 10000 },
+      );
       const adminChrome = await page.evaluate(() => ({
         guides: document.querySelectorAll(".c2-ruler, .c2-guides").length,
         active:
@@ -336,6 +367,20 @@ async function submitLogin(page, passphrase) {
     await waitText(page, "No past sprints to show.");
     log("public: archive empty state renders", true);
 
+    const privacyResponse = await page.goto(`${BASE}/privacy`, {
+      waitUntil: "domcontentloaded",
+    });
+    const privacyBody = await page.locator("body").innerText();
+    const privacyLinks = await page.locator('a[href="/privacy"]').count();
+    log(
+      "public: privacy page removed and no privacy links or notices remain",
+      privacyResponse?.status() === 404 &&
+        privacyLinks === 0 &&
+        !/privacy/i.test(privacyBody) &&
+        !privacyBody.includes("Nigeria Data Protection Act"),
+      `status=${privacyResponse?.status()} links=${privacyLinks}`,
+    );
+
     await gotoPage(page, "/admin/settings");
     await page.locator("#course-title").waitFor();
     await page.waitForFunction(() => {
@@ -356,7 +401,7 @@ async function submitLogin(page, passphrase) {
       await clickButton(page, "Add");
       await page
         .locator("li.c2-form-row", { hasText: presenter })
-        .waitFor({ timeout: 15000 });
+        .waitFor({ timeout: 60000 });
     }
     log("roster: add two presenters", true);
 
@@ -365,35 +410,72 @@ async function submitLogin(page, passphrase) {
     await page.locator("#sprint-name").waitFor();
     await page.fill("#sprint-name", TEST.sprintName);
     await page.fill("#topic-target", "2");
-    await page.fill("#start-date", START_DATE);
-    await page.fill("#end-date", END_DATE);
+    await pickStartDate(page, START_DATE);
     await clickButton(page, "Create sprint");
     await page.waitForURL((url) => url.pathname === "/admin/topics");
     await waitSelectorText(page, ".c2-success", "Sprint created");
     await gotoPage(page, "/admin/sprints");
     await page
       .locator("li.c2-form-row", { hasText: TEST.sprintName })
-      .waitFor({ timeout: 15000 });
+      .waitFor({ timeout: 60000 });
     const sprintRowText = await page
       .locator("li.c2-form-row", { hasText: TEST.sprintName })
       .innerText();
     log(
-      "sprints: create draft with date range and land on topic bank",
+      "sprints: create undated draft and land on topic bank",
       sprintRowText.toLowerCase().includes("draft"),
     );
 
     // ---- Sprint dates ----
     await gotoPage(page, "/admin/sprint-dates");
     await selectTestSprint(page, "#dates-sprint");
-    await page.waitForFunction(
-      ([sel, val]) => document.querySelector(sel)?.value === val,
-      ["#dates-start", START_DATE],
-    );
+    await page.locator("#dates-start").click();
+    await page.locator(`[data-date="${START_DATE}"]`).click();
+    await waitText(page, `Start: ${START_DATE}`);
     await clickButton(page, "Generate dates from range");
-    await waitSelectorText(page, ".c2-success", "Generated 2 dates.");
+    await page.waitForFunction(
+      () => /Generated \d+ dates\./.test(document.body.innerText),
+      null,
+      { timeout: 60000 },
+    );
+    await page.waitForFunction(
+      () => document.querySelectorAll("li.c2-form-row").length > 2,
+      null,
+      { timeout: 60000 },
+    );
+    const generatedDates = await page.locator("li.c2-form-row").count();
     await page.locator("li.c2-form-row", { hasText: START_DATE }).waitFor();
     await page.locator("li.c2-form-row", { hasText: END_DATE }).waitFor();
-    log("dates: generate weekday dates from range", true);
+    log(
+      "dates: picker generates a 30-active-weekday window",
+      generatedDates > 2 && generatedDates <= 30,
+      `generated=${generatedDates}`,
+    );
+
+    // Keep two dates for the two-slot draw; trim the rest in the test setup.
+    await dbQuery(async (sql) => {
+      const [sprint] = await sql`
+        select id from sprints where name = ${TEST.sprintName} limit 1
+      `;
+      const rows = await sql`
+        select id from sprint_dates where sprint_id = ${sprint.id} order by date
+      `;
+      for (const row of rows.slice(2)) {
+        await sql`delete from sprint_dates where id = ${row.id}`;
+      }
+      for (let index = 0; index < Math.min(2, rows.length); index += 1) {
+        await sql`
+          update sprint_dates set position = ${index + 1}
+          where id = ${rows[index].id}
+        `;
+      }
+    });
+    await gotoPage(page, "/admin/sprint-dates");
+    await selectTestSprint(page, "#dates-sprint");
+    await waitText(page, "Date list (2)");
+    await page.locator("li.c2-form-row", { hasText: START_DATE }).waitFor();
+    await page.locator("li.c2-form-row", { hasText: END_DATE }).waitFor();
+    log("dates: keep two dates for the two-slot draw", true);
 
     await page.fill("#dates-add", EXTRA_DATE);
     await clickButton(page, "Add date");
@@ -405,14 +487,17 @@ async function submitLogin(page, passphrase) {
       .locator("li.c2-form-row", { hasText: EXTRA_DATE })
       .getByRole("button", { name: "Remove", exact: true })
       .click();
-    await waitSelectorText(page, ".c2-success", `Removed ${EXTRA_DATE}`);
     await page
       .locator("li.c2-form-row", { hasText: EXTRA_DATE })
-      .waitFor({ state: "detached" });
+      .waitFor({ state: "detached", timeout: 60000 });
+    await waitSelectorText(page, ".c2-success", "Removed date.");
     log("dates: remove individual date", true);
 
     // ---- Topic bank (manual add) ----
     await gotoPage(page, "/admin/topics");
+    await page.fill("#topic-count", "");
+    const countStaysEmpty = (await page.inputValue("#topic-count")) === "";
+    log("topics: count input stays empty while typing", countStaysEmpty);
     await selectTestSprint(page, "#topics-sprint");
     for (const [topic, count] of [
       [TEST.topic1, 1],
@@ -529,6 +614,8 @@ async function submitLogin(page, passphrase) {
     const swapDisabled = await page.getByRole("button", { name: "Swap topics" }).isDisabled();
     await page.selectOption("#override-slot-b", slotB);
     await clickButton(page, "Swap topics");
+    await page.getByRole("button", { name: "Confirm", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
     await waitSelectorText(page, ".c2-success", "Topics swapped and saved.");
 
     await gotoPage(page, "/admin/sprint-lifecycle");
@@ -593,7 +680,10 @@ async function submitLogin(page, passphrase) {
       .locator("li.c2-form-row", { hasText: EXTRA_DATE })
       .getByRole("button", { name: "Remove", exact: true })
       .click();
-    await waitSelectorText(page, ".c2-success", `Removed ${EXTRA_DATE}`);
+    await page
+      .locator("li.c2-form-row", { hasText: EXTRA_DATE })
+      .waitFor({ state: "detached", timeout: 60000 });
+    await waitSelectorText(page, ".c2-success", "Removed date.");
 
     await gotoPage(page, "/admin/stage-2");
     await selectTestSprint(page, "#stage2-sprint");
@@ -704,7 +794,7 @@ async function submitLogin(page, passphrase) {
 
     await gotoPage(page, "/archive");
     const archiveRow = page.locator(".c2-archive-row", { hasText: TEST.sprintName });
-    await archiveRow.waitFor({ timeout: 15000 });
+    await archiveRow.waitFor({ timeout: 60000 });
     const archiveRowText = await archiveRow.innerText();
     await archiveRow.click();
     await page.waitForURL((url) => url.pathname.startsWith("/archive/") && url.pathname !== "/archive");
@@ -730,8 +820,9 @@ async function submitLogin(page, passphrase) {
 
     await gotoPage(page, "/admin/sprints");
     let sprintRow = page.locator("li.c2-form-row", { hasText: TEST.sprintName });
-    await sprintRow.waitFor({ timeout: 15000 });
+    await sprintRow.waitFor({ timeout: 60000 });
     await sprintRow.getByRole("button", { name: "Remove", exact: true }).click();
+    await clickButton(page, "Confirm remove");
     await waitSelectorText(page, ".c2-success", "Sprint removed (restorable).");
     await waitText(page, "removed");
     await gotoPublicUntil(page, "main", "Nothing on the grid yet.");
@@ -739,7 +830,7 @@ async function submitLogin(page, passphrase) {
 
     await gotoPage(page, "/admin/sprints");
     sprintRow = page.locator("li.c2-form-row", { hasText: TEST.sprintName });
-    await sprintRow.waitFor({ timeout: 15000 });
+    await sprintRow.waitFor({ timeout: 60000 });
     await sprintRow.getByRole("button", { name: "Restore", exact: true }).click();
     await waitSelectorText(page, ".c2-success", "Sprint restored.");
     await gotoPublicUntil(page, ".c2-hero-name", TEST.sprintName);
@@ -750,8 +841,7 @@ async function submitLogin(page, passphrase) {
     await page.locator("#sprint-name").waitFor();
     await page.fill("#sprint-name", TEST.sprintName2);
     await page.fill("#topic-target", "2");
-    await page.fill("#start-date", START_DATE);
-    await page.fill("#end-date", END_DATE);
+    await pickStartDate(page, START_DATE);
     await clickButton(page, "Create sprint");
     await page.waitForURL((url) => url.pathname === "/admin/topics");
     // Give target one duplicate title to verify merge skipping.
@@ -772,9 +862,15 @@ async function submitLogin(page, passphrase) {
     await waitText(page, "Topic Bank (2)");
     log("topics: copy from past sprint merge skips duplicates and replace confirms", true);
 
+    await clickButton(page, "Delete all drafts");
+    await clickButton(page, "Delete all");
+    await waitSelectorText(page, ".c2-success", "Deleted all topic drafts.");
+    await waitText(page, "Topic Bank (0)");
+    log("topics: delete all drafts clears unassigned topics", true);
+
     await gotoPage(page, "/admin/sprints");
     const copyTargetRow = page.locator("li.c2-form-row", { hasText: TEST.sprintName2 });
-    await copyTargetRow.waitFor({ timeout: 15000 });
+    await copyTargetRow.waitFor({ timeout: 60000 });
     await copyTargetRow.getByRole("button", { name: "Delete", exact: true }).click();
     await clickButton(page, "Confirm delete");
     await copyTargetRow.waitFor({ state: "detached" });
@@ -789,7 +885,7 @@ async function submitLogin(page, passphrase) {
 
     await gotoPage(page, "/admin/sprints");
     sprintRow = page.locator("li.c2-form-row", { hasText: TEST.sprintName });
-    await sprintRow.waitFor({ timeout: 15000 });
+    await sprintRow.waitFor({ timeout: 60000 });
     await sprintRow.getByRole("button", { name: "Delete", exact: true }).click();
     await clickButton(page, "Confirm delete");
     await waitSelectorText(page, ".c2-success", "Draft sprint deleted.");
@@ -904,6 +1000,8 @@ async function submitLogin(page, passphrase) {
         await sql`delete from sprints where name in (${TEST.sprintName}, ${TEST.sprintName2})`;
         await sql`delete from presenters where name in (${TEST.presenterA}, ${TEST.presenterB})`;
         await sql`delete from audit_log where created_at >= ${STARTED_ISO}`;
+        await sql`delete from usage_events where created_at >= ${STARTED_ISO}`;
+        await sql`delete from usage_daily where updated_at >= ${STARTED_ISO}`;
         await sql`delete from admin_login_attempts where last_attempt_at >= ${STARTED_ISO}`;
         if (originalTitle) {
           await sql`

@@ -1,6 +1,6 @@
 // Server-side builder: turns DB rows into the public PublicSchedule view model.
 import { db } from "@/db";
-import { site_settings, sprints, slots, topics, presenters } from "@/db/schema";
+import { site_settings, sprint_dates, sprints, slots, topics, presenters } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import {
   REVEAL_DAYS_BEFORE_END,
@@ -27,8 +27,20 @@ export async function buildPublicSchedule(): Promise<PublicSchedule> {
   const revealLeadDays = settings?.reveal_lead_days ?? REVEAL_DAYS_BEFORE_END;
   const today = getTodayInTimeZone(new Date(), timezone);
 
-  const sprintRows = await db.select().from(sprints);
+  const [sprintRows, dateRows] = await Promise.all([
+    db.select().from(sprints),
+    db.select({ sprint_id: sprint_dates.sprint_id, date: sprint_dates.date }).from(sprint_dates),
+  ]);
   const visible = sprintRows.filter((s) => !s.removed_at && (s.status === "published" || s.status === "archived"));
+  const dateRanges = new Map<string, { start: string; end: string }>();
+  for (const row of dateRows) {
+    const current = dateRanges.get(row.sprint_id);
+    if (!current) dateRanges.set(row.sprint_id, { start: row.date, end: row.date });
+    else {
+      if (row.date < current.start) current.start = row.date;
+      if (row.date > current.end) current.end = row.date;
+    }
+  }
 
   const sprintsOut: Sprint[] = [];
   for (const s of visible) {
@@ -65,12 +77,15 @@ export async function buildPublicSchedule(): Promise<PublicSchedule> {
         presenter,
       });
     }
+    // Single date source: the sprint_dates list (empty when undated).
+    const range = dateRanges.get(s.id);
     sprintsOut.push({
       id: s.id,
       name: s.name,
       status: s.status as Sprint["status"],
-      startDate: s.start_date ?? "",
-      endDate: s.end_date ?? "",
+      startDate: range?.start ?? "",
+      endDate: range?.end ?? "",
+      publishedAt: s.published_at ?? null,
       slotCount: slotList.length,
       slots: slotList,
     });

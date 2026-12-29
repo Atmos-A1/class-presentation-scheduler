@@ -64,7 +64,7 @@ export function ConfirmButton({
         type="button"
         className="c2-btn c2-btn--secondary"
         autoFocus
-        disabled={busy}
+        disabled={busy || disabled}
         onClick={() => setConfirming(false)}
       >
         {cancelLabel}
@@ -72,7 +72,7 @@ export function ConfirmButton({
       <button
         type="button"
         className="c2-btn c2-btn--danger"
-        disabled={busy}
+        disabled={busy || disabled}
         onClick={async () => {
           setBusy(true);
           try {

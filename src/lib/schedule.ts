@@ -10,6 +10,8 @@ export const REVEAL_DAYS_BEFORE_END = 3;
 const MS_PER_DAY = 86_400_000;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+const ALLOWED_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 function parseIsoDate(date: string): Date {
   if (!ISO_DATE_PATTERN.test(date)) {
     throw new Error(`Invalid ISO date: ${date}`);
@@ -116,6 +118,83 @@ export function formatSprintRange(startDate: string, endDate: string): string {
     : range;
 }
 
+/** Returns the first day of the month for an ISO date. */
+export function monthStart(date: string): string {
+  return `${date.slice(0, 7)}-01`;
+}
+
+/** Returns the current calendar year in the class timezone. */
+export function currentYear(timeZone: string, now: Date = new Date()): number {
+  return Number(getTodayInTimeZone(now, timeZone).slice(0, 4));
+}
+
+/** Validates a sprint start date: ISO date, today or later, current year. */
+export function isValidSprintStartDate(
+  date: string,
+  timeZone: string,
+  activeWeekdays: string[] = ["Mon", "Tue", "Wed", "Thu", "Fri"],
+  holidays: string[] = [],
+  now: Date = new Date(),
+): boolean {
+  if (!ISO_DATE_PATTERN.test(date)) return false;
+  try {
+    parseIsoDate(date);
+  } catch {
+    return false;
+  }
+  const today = getTodayInTimeZone(now, timeZone);
+  if (date < today) return false;
+  if (date.slice(0, 4) !== today.slice(0, 4)) return false;
+  if (!isActiveWeekday(date, activeWeekdays)) return false;
+  if (isHoliday(date, holidays)) return false;
+  return true;
+}
+
+/** Returns the inclusive window end for 30 active weekdays (weekends/holidays excluded). */
+export function buildActiveWeekdayWindow(
+  start: string,
+  activeWeekdays: string[],
+  count = 30,
+  holidays: string[] = [],
+): { start: string; end: string; dates: string[] } {
+  const dates: string[] = [];
+  let cursor = start;
+  let guard = 0;
+  while (dates.length < count && guard < 400) {
+    const weekday = ALLOWED_WEEKDAYS[getWeekdayIndex(cursor)];
+    if (activeWeekdays.includes(weekday) && !holidays.includes(cursor)) {
+      dates.push(cursor);
+    }
+    cursor = addDays(cursor, 1);
+    guard += 1;
+  }
+  if (dates.length < count) {
+    throw new Error("Could not find enough active weekdays for the sprint window.");
+  }
+  return { start, end: dates[dates.length - 1], dates };
+}
+
+export function sprintWindowEnd(start: string, activeWeekdays: string[] = [], holidays: string[] = []): string {
+  if (activeWeekdays.length === 0) {
+    // Backwards-compatible fallback only; callers should pass active weekdays.
+    return addDays(start, 29);
+  }
+  return buildActiveWeekdayWindow(start, activeWeekdays, 30, holidays).end;
+}
+
+export function isActiveWeekday(date: string, activeWeekdays: string[]): boolean {
+  return activeWeekdays.includes(ALLOWED_WEEKDAYS[getWeekdayIndex(date)]);
+}
+
+export function isHoliday(date: string, holidays: string[] = []): boolean {
+  return holidays.includes(date);
+}
+
+/** Returns true when a date falls inside an inclusive sprint window. */
+export function isDateInWindow(date: string, start: string, end: string): boolean {
+  return date >= start && date <= end;
+}
+
 /** Resolves "today" as an ISO calendar date in the class timezone. */
 export function getTodayInTimeZone(now: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -192,7 +271,18 @@ export function isUpNextRevealed(
 }
 
 function comparePublishedSprints(a: Sprint, b: Sprint): number {
-  return a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id);
+  const aDated = Boolean(a.startDate);
+  const bDated = Boolean(b.startDate);
+  if (aDated && !bDated) return -1;
+  if (!aDated && bDated) return 1;
+  if (aDated && bDated) {
+    return a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id);
+  }
+  // Undated published sprints sort after dated ones, oldest publish first.
+  return (
+    (a.publishedAt ?? "").localeCompare(b.publishedAt ?? "") ||
+    a.id.localeCompare(b.id)
+  );
 }
 
 /** Builds the public schedule view model: current sprint, revealed next sprint, next slot, and archive. */
@@ -214,6 +304,7 @@ export function selectSchedule(
   );
   const upNext =
     current &&
+    Boolean(current.endDate) &&
     currentIsTimed &&
     candidateNext &&
     candidateNextIsTimed &&

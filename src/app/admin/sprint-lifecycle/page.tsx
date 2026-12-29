@@ -8,6 +8,7 @@ import { ConfirmButton } from "@/components/admin/confirm-button";
 import { C2_COPY } from "@/content/copy";
 import {
   archiveSprintAction,
+  clearStage1Draw,
   completeSlotDb,
   getPublishGate,
   listSlots,
@@ -108,25 +109,62 @@ export default function SprintLifecyclePage() {
   async function run(
     action: () => Promise<{ success: boolean; error?: string }>,
     okMessage: string,
+    // Optimistic local update applied immediately; returns a rollback fn.
+    optimistic?: () => () => void,
   ) {
+    const rollback = optimistic?.();
     setBusy(true);
     setError(null);
     setMessage(null);
-    let succeeded = false;
     try {
       const result = await action();
       if (!result.success) {
+        rollback?.();
         setError(result.error ?? "Action failed.");
         return;
       }
       setMessage(okMessage);
-      succeeded = true;
     } catch {
+      rollback?.();
       setError("Action failed. Sign in again and retry.");
     } finally {
       setBusy(false);
     }
-    if (succeeded) await load(selectedId);
+  }
+
+  async function handleClearDraw() {
+    if (!selectedId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await clearStage1Draw(selectedId);
+      if (!result.success) {
+        setError(result.error ?? "Could not clear the draw.");
+        return;
+      }
+      setMessage("Stage 1 draw cleared. Topics kept in the bank.");
+      await load(selectedId);
+    } catch {
+      setError("Could not clear the draw. Sign in again and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function optimisticStatus(status: string): () => void {
+    const previous = sprints;
+    const id = selectedId;
+    setSprints((rows) => rows.map((row) => (row.id === id ? { ...row, status } : row)));
+    return () => { setSprints(previous); };
+  }
+
+  function optimisticSlot(slotId: string, completedAt: string | null): () => void {
+    const previous = slots;
+    setSlots((rows) =>
+      rows.map((row) => (row.id === slotId ? { ...row, completed_at: completedAt } : row)),
+    );
+    return () => { setSlots(previous); };
   }
 
   const sprint = sprints.find((row) => row.id === selectedId) ?? null;
@@ -226,7 +264,11 @@ export default function SprintLifecyclePage() {
             <div className="c2-btn-group">
               <button
                 type="button"
-                onClick={() => void run(() => publishSprintAction(sprint.id), "Published.")}
+                onClick={() =>
+                          void run(() => publishSprintAction(sprint.id), "Published.", () =>
+                            optimisticStatus("published"),
+                          )
+                        }
                 className="c2-btn c2-btn--primary"
                 disabled={busy || sprint.status !== "draft" || !gate?.canPublish}
               >
@@ -234,7 +276,13 @@ export default function SprintLifecyclePage() {
               </button>
               <button
                 type="button"
-                onClick={() => void run(() => unpublishSprintAction(sprint.id), "Unpublished to draft.")}
+                onClick={() =>
+                          void run(
+                            () => unpublishSprintAction(sprint.id),
+                            "Unpublished to draft.",
+                            () => optimisticStatus("draft"),
+                          )
+                        }
                 className="c2-btn c2-btn--secondary"
                 disabled={busy || sprint.status !== "published"}
               >
@@ -242,7 +290,13 @@ export default function SprintLifecyclePage() {
               </button>
               <button
                 type="button"
-                onClick={() => void run(() => archiveSprintAction(sprint.id), "Archived with snapshots.")}
+                onClick={() =>
+                          void run(
+                            () => archiveSprintAction(sprint.id),
+                            "Archived with snapshots.",
+                            () => optimisticStatus("archived"),
+                          )
+                        }
                 className="c2-btn c2-btn--secondary"
                 disabled={busy || sprint.status !== "published"}
               >
@@ -255,13 +309,35 @@ export default function SprintLifecyclePage() {
                 message={C2_COPY.admin.confirm.reopen.message(sprint.name)}
                 className="c2-btn c2-btn--secondary"
                 disabled={busy || sprint.status !== "archived"}
-                onConfirm={() => run(() => reopenSprintAction(sprint.id), "Reopened to published.")}
+                onConfirm={() =>
+                          run(() => reopenSprintAction(sprint.id), "Reopened to published.", () =>
+                            optimisticStatus("published"),
+                          )
+                        }
               />
             </div>
 
             <h2 className="c2-heading-large">
               Slots ({completedCount}/{slots.length} completed)
             </h2>
+            {slots.length > 0 && (
+              <div className="c2-form-card">
+                <ConfirmButton
+                  label="Clear Stage 1 draw"
+                  confirmLabel="Confirm clear draw"
+                  cancelLabel="Cancel"
+                  message="Clear all drawn slots for this sprint? Topics stay in the topic bank. This is blocked for published sprints and sprints with completed slots."
+                  className="c2-btn c2-btn--danger"
+                  disabled={busy || sprint.status !== "draft" || completedCount > 0}
+                  onConfirm={handleClearDraw}
+                />
+                {(sprint.status !== "draft" || completedCount > 0) && (
+                  <p className="c2-muted-text">
+                    Clearing is only available for draft sprints with no completed slots.
+                  </p>
+                )}
+              </div>
+            )}
             {slots.length === 0 ? (
               <p className="c2-empty-state">
                 No slots yet. Accept Stage 1 to create topic/presenter slots; Stage 2 assigns their dates.
@@ -287,7 +363,11 @@ export default function SprintLifecyclePage() {
                         className="c2-btn c2-btn--secondary"
                         disabled={busy || sprint.status === "archived"}
                         onConfirm={() =>
-                          run(() => undoSlotCompletion(slot.id), "Slot completion undone.")
+                          run(
+                            () => undoSlotCompletion(slot.id),
+                            "Slot completion undone.",
+                            () => optimisticSlot(slot.id, null),
+                          )
                         }
                       />
                     ) : (
@@ -297,6 +377,7 @@ export default function SprintLifecyclePage() {
                           void run(
                             () => completeSlotDb(slot.id, new Date().toISOString()),
                             "Slot completed.",
+                            () => optimisticSlot(slot.id, new Date().toISOString()),
                           )
                         }
                         className="c2-btn c2-btn--secondary"

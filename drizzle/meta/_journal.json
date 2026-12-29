@@ -8,6 +8,34 @@
       "when": 1798181622663,
       "tag": "0000_sour_wong",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798505463773,
+      "tag": "0001_orion_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798526102789,
+      "tag": "0002_date_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798544726741,
+      "tag": "0003_slot_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798547109885,
+      "tag": "0004_public_holidays",
+      "breakpoints": true
     }
   ]
 }

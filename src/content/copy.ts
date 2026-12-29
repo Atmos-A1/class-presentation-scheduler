@@ -91,6 +91,7 @@ export const C2_COPY = {
       "Dates are to be announced. Everyone can already see the topics they are taking — tap any talk for its brief.",
     tbaMeta: (count: number) => `${count} talks · dates to be announced`,
     tbaDateLabel: "Dates to be announced",
+    currentAnchor: "Go to current sprint",
   },
   sheet: {
     kicker: "Topic brief",
@@ -143,6 +144,63 @@ export const C2_COPY = {
     dashboardStartNote:
       "Start with Settings and Roster, then create a sprint, build its topic bank, run the Stage 1 and Stage 2 draws, and publish from Lifecycle.",
     dashboardWorkflowAria: "Admin workflow",
+    dashboard: {
+      jumpToCurrent: "Jump to current sprint",
+      currentKicker: "Current sprint",
+      currentTitle: "Live now",
+      currentEmpty: "No sprint is published yet. Publish one from Lifecycle to make it current.",
+      scheduledKicker: "Scheduled",
+      scheduledTitle: "Scheduled and drafts",
+      scheduledEmpty: "Nothing scheduled or drafted yet.",
+      pastKicker: "Past",
+      pastTitle: "Past sprints",
+      pastEmpty: "No archived or removed sprints yet.",
+      noDates: "No dates yet",
+      slotsProgress: (done: number, total: number) =>
+        `${done} of ${total} slots presented`,
+      openLifecycle: "Open lifecycle",
+      openTopics: "Open topic bank",
+      removedTag: "removed",
+      archivedTag: "archived",
+      usageLink: "Usage and improvement notes",
+    },
+    topics: {
+      deleteAllDraftsLabel: "Delete all drafts",
+      deleteAllDraftsConfirmLabel: "Delete all",
+      deleteAllDraftsMessage: (count: number) =>
+        `Delete all ${count} topic draft${count === 1 ? "" : "s"} from this sprint? Assigned topics cannot be deleted.`,
+      deleteAllDraftsSuccess: "Deleted all topic drafts.",
+      deleteAllDraftsPartial: (deleted: number, kept: number) =>
+        `Deleted ${deleted} topic draft${deleted === 1 ? "" : "s"}. Kept ${kept} assigned topic${kept === 1 ? "" : "s"}.`,
+      saveSuccess: (saved: number, skipped: number) =>
+        `Saved ${saved} topic${saved === 1 ? "" : "s"}.${skipped > 0 ? ` Skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}.` : ""}`,
+      countInvalid: "Count must be a whole number between 1 and 60.",
+      generateSuccess: (count: number) =>
+        `Generated ${count} draft topic${count === 1 ? "" : "s"}. Review and save the ones you want.`,
+      draftHeading: "Draft — review before saving",
+      bankHeading: (count: number) => `Topic Bank (${count})`,
+    },
+    usage: {
+      kicker: "Anonymous usage",
+      title: "Usage & improvements",
+      note:
+        "Counts only: no IP addresses, cookies, user agents, or personal identifiers are stored.",
+      rangeNote: "Last 30 days · raw events kept 30 days · daily totals kept 12 months",
+      empty: "No usage has been recorded in the last 30 days yet.",
+      pageViews: "Page views",
+      clicks: "Taps",
+      avgTime: "Average time on page",
+      totalTime: "Total time on page",
+      topPages: "Pages",
+      topLabels: "Most tapped controls",
+      improvements: "Improvement notes",
+      columnPage: "Page",
+      columnViews: "Views",
+      columnClicks: "Taps",
+      columnTime: "Avg time",
+      columnControl: "Control",
+      columnCount: "Taps",
+    },
     loginInvalidPassphrase:
       "That passphrase did not match. Check it and try again.",
     confirm: {
@@ -165,6 +223,12 @@ export const C2_COPY = {
         message: (name: string) =>
           `Permanently delete ${name} and all its topics, dates, and slots? This cannot be undone.`,
       },
+      removeSprint: {
+        label: "Remove",
+        confirmLabel: "Confirm remove",
+        message: (name: string) =>
+          `Remove ${name} from the public schedule and archive? It can be restored later.`,
+      },
       replaceBank: {
         label: "Replace bank",
         confirmLabel: "Confirm replace",
@@ -181,7 +245,7 @@ export const C2_COPY = {
       {
         href: "/admin/sprints",
         label: "Sprints",
-        note: "Create sprints with dates and a topic target.",
+        note: "Create sprints and set a topic target.",
       },
       {
         href: "/admin/settings",
@@ -209,6 +273,11 @@ export const C2_COPY = {
         note: "Generate and edit the weekday date list.",
       },
       {
+        href: "/admin/holidays",
+        label: "Holidays",
+        note: "Manage global public holidays.",
+      },
+      {
         href: "/admin/stage-2",
         label: "Stage 2",
         note: "Draw accepted pairs → dates, then accept.",
@@ -217,6 +286,11 @@ export const C2_COPY = {
         href: "/admin/sprint-lifecycle",
         label: "Lifecycle",
         note: "Publish, complete, archive, reopen.",
+      },
+      {
+        href: "/admin/usage",
+        label: "Usage",
+        note: "Anonymous counts and improvement notes.",
       },
     ],
   },

@@ -79,7 +79,7 @@ export function C2Topbar({
         <div className="c2-masthead-actions">
           <C2ThemeToggle />
           {nav === "archive" ? (
-            <C2ActionLink href="/" icon={<ArrowLeftIcon />} iconFirst>
+            <C2ActionLink href="/#current-sprint" icon={<ArrowLeftIcon />} iconFirst>
               {C2_COPY.site.currentLink}
             </C2ActionLink>
           ) : (
@@ -155,7 +155,7 @@ export function C2Footer({ courseTitle }: { courseTitle: string }): ReactElement
         </div>
         <div className="c2-footer-col">
           <p className="c2-mono-label">{C2_COPY.site.indexLabel}</p>
-          <Link href="/" className="c2-footer-link">
+          <Link href="/#current-sprint" className="c2-footer-link">
             {C2_COPY.site.currentLink}
           </Link>
           <Link href="/archive" className="c2-footer-link">

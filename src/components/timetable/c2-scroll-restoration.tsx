@@ -80,6 +80,18 @@ export function C2ScrollRestoration(): null {
       }
       const nextPath = href.split(/[?#]/)[0];
       if (nextPath === window.location.pathname) {
+        // Same-page hash links (e.g. the footer Current sprint link) do not
+        // remount this effect, so scroll directly to the target anchor.
+        const hashIndex = href.indexOf("#");
+        if (hashIndex !== -1) {
+          const target = document.getElementById(href.slice(hashIndex + 1));
+          if (target) {
+            const scrollToTarget = () => target.scrollIntoView({ block: "start" });
+            requestAnimationFrame(scrollToTarget);
+            window.setTimeout(scrollToTarget, 120);
+            window.setTimeout(scrollToTarget, 300);
+          }
+        }
         return;
       }
       flushBeforeLeaving(false);
@@ -93,6 +105,31 @@ export function C2ScrollRestoration(): null {
     window.addEventListener("click", onClick, true);
     window.addEventListener("popstate", onPopState);
     window.addEventListener("pagehide", write);
+
+    // A #current-sprint (or any element) hash wins over a saved offset.
+    const hashTarget =
+      window.location.hash.length > 1
+        ? document.getElementById(window.location.hash.slice(1))
+        : null;
+    if (hashTarget) {
+      const scrollToHash = (): void =>
+        hashTarget.scrollIntoView({ block: "start" });
+      const raf = requestAnimationFrame(scrollToHash);
+      const t1 = window.setTimeout(scrollToHash, 120);
+      const t2 = window.setTimeout(scrollToHash, 300);
+      return () => {
+        cancelAnimationFrame(raf);
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+        window.removeEventListener("scroll", onScroll, { passive: true } as never);
+        window.removeEventListener("click", onClick, true);
+        window.removeEventListener("popstate", onPopState);
+        window.removeEventListener("pagehide", write);
+        if ("scrollRestoration" in history) {
+          history.scrollRestoration = previousRestoration;
+        }
+      };
+    }
 
     let saved: number | null = null;
     try {

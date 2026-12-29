@@ -13,6 +13,7 @@ export default function LoginPage() {
         <h1 className="c2-heading-large">Admin Login</h1>
         <p className="c2-auth-copy">Enter the owner passphrase to access the admin dashboard.</p>
         <form className="c2-auth-form" action={formAction}>
+          <input type="text" name="username" autoComplete="username" hidden readOnly />
           <div className="c2-form-group">
             <label htmlFor="passphrase" className="c2-form-label">
               Passphrase

@@ -3099,3 +3099,194 @@ select.c2-input {
     animation: none !important;
   }
 }
+
+/* Date window picker ------------------------------------------------------ */
+
+.c2-date-picker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.c2-date-picker-trigger {
+  text-align: left;
+  cursor: pointer;
+}
+
+.c2-date-picker-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: max-content;
+  max-width: min(42rem, calc(100vw - 32px));
+  padding: 16px;
+  border: 1.5px solid var(--c2-card-border);
+  border-radius: var(--c2-radius);
+  background: var(--c2-panel);
+  box-shadow: var(--c2-shadow-lift);
+  color: var(--c2-ink);
+}
+
+.c2-date-picker-months {
+  display: flex;
+  gap: 24px;
+}
+
+.c2-date-picker-month {
+  width: 16rem;
+}
+
+.c2-date-picker-month-head,
+.c2-date-picker-mobile-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.c2-date-picker-mobile-nav {
+  display: none;
+}
+
+.c2-date-picker-month-label {
+  font-family: var(--c2-font-mono);
+  font-size: var(--c2-text-label);
+  font-weight: 600;
+  letter-spacing: var(--c2-tracking-label);
+  text-transform: uppercase;
+}
+
+.c2-date-picker-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1.5px solid var(--c2-card-border);
+  border-radius: var(--c2-radius);
+  background: var(--c2-paper);
+  color: var(--c2-ink);
+  cursor: pointer;
+}
+
+.c2-date-picker-nav:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.c2-date-picker-nav-spacer {
+  width: 2.25rem;
+}
+
+.c2-date-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.c2-date-picker-weekday {
+  padding: 4px 0;
+  text-align: center;
+  font-family: var(--c2-font-mono);
+  font-size: 0.65rem;
+  color: var(--c2-muted);
+}
+
+.c2-date-picker-blank {
+  height: 2.1rem;
+}
+
+.c2-date-picker-day {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c2-ink);
+  font-family: var(--c2-font-mono);
+  font-size: var(--c2-text-label);
+  cursor: pointer;
+}
+
+.c2-date-picker-day:hover:not(:disabled) {
+  border-color: var(--c2-blue);
+}
+
+.c2-date-picker-day--range {
+  background: var(--c2-blue-soft);
+}
+
+.c2-date-picker-day--start,
+.c2-date-picker-day--end {
+  border-color: var(--c2-blue);
+  background: var(--c2-blue);
+  color: var(--c2-on-blue);
+}
+
+.c2-date-picker-day--holiday {
+  color: var(--c2-orange);
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.c2-date-picker-day--holiday::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--c2-orange);
+  transform: translateX(-50%);
+}
+
+.c2-date-picker-day--disabled:not(.c2-date-picker-day--start):not(.c2-date-picker-day--end) {
+  color: var(--c2-muted);
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.c2-date-picker-day--disabled.c2-date-picker-day--range {
+  opacity: 1;
+  color: var(--c2-ink);
+  cursor: default;
+}
+
+.c2-date-picker-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .c2-date-picker-popover {
+    width: 100%;
+    max-width: calc(100vw - 32px);
+  }
+
+  .c2-date-picker-mobile-nav {
+    display: flex;
+  }
+
+  .c2-date-picker-months {
+    gap: 0;
+  }
+
+  .c2-date-picker-month {
+    width: 100%;
+  }
+
+  .c2-date-picker-second {
+    display: none;
+  }
+}

@@ -17,6 +17,7 @@ function NotFoundBody({ courseTitle }: { courseTitle: string }): ReactElement {
         aria-label={C2_COPY.notFound.title}
         className="c2-empty"
         data-c2-reveal
+          suppressHydrationWarning
       >
         <p className="c2-kicker">{C2_COPY.notFound.kicker}</p>
         <h1 className="c2-hero-name c2-empty-title">

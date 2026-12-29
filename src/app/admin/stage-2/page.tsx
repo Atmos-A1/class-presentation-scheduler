@@ -11,6 +11,7 @@ import {
 } from "@/actions/topics";
 import {
   acceptStage2Draw,
+  acceptStage2Undated,
   getDrawDraft,
   listSprintDates,
   listSlots,
@@ -99,6 +100,10 @@ export default function Stage2DrawPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    message: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   async function hydrate(id: string, list: SprintLite[]) {
     setSprintId(id);
@@ -181,7 +186,11 @@ export default function Stage2DrawPage() {
     setMessage(null);
     try {
       const result = await assignPairsToDates(pairs, dates);
-      setAssignments(result);
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      setAssignments(result.assignments);
       setMessage("Preview generated. Accept to save it, or rerun.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Draw failed.");
@@ -192,15 +201,19 @@ export default function Stage2DrawPage() {
 
   async function accept() {
     if (!sprintId || assignments.length === 0) return;
-    if (validateStage2(assignments, dates, pairs).length > 0) {
-      setError("Assignments must match every accepted pair and date exactly.");
+    const presenterNames = Object.fromEntries(
+      presenters.map((presenter) => [presenter.id, presenter.name]),
+    );
+    const validationErrors = validateStage2(assignments, dates, pairs, presenterNames);
+    if (validationErrors.length > 0) {
+      setError(validationErrors.join(" "));
       return;
     }
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const result = await acceptStage2Draw(sprintId, assignments);
+      const result = await acceptStage2Draw(sprintId, assignments, false);
       const list = (await listSprints()) as SprintLite[];
       setSprints(list);
       setAcceptedAt(
@@ -221,16 +234,49 @@ export default function Stage2DrawPage() {
     }
   }
 
+  async function acceptUndated() {
+    if (!sprintId || pairs.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await acceptStage2Undated(sprintId);
+      if (!result.success) {
+        setError(result.error ?? "Accept failed.");
+        return;
+      }
+      const list = (await listSprints()) as SprintLite[];
+      setSprints(list);
+      setAcceptedAt(list.find((row) => row.id === sprintId)?.draw_date_accepted_at ?? null);
+      setMessage("Stage 2 accepted without dates.");
+    } catch {
+      setError("Accept failed. Sign in again and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleOverride(
     override:
       | { kind: "swapTopics"; slotAId: string; slotBId: string }
       | { kind: "movePairToDate"; slotId: string; targetDateId: string },
+    confirmed = false,
   ) {
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const result = await overrideStage2Draw(sprintId, override);
+      const result = await overrideStage2Draw(sprintId, override, confirmed);
+      if (result.requiresConfirmation) {
+        setConfirmation({
+          message: result.error ?? "This will clear completion. Confirm to continue.",
+          onConfirm: async () => {
+            setConfirmation(null);
+            await handleOverride(override, true);
+          },
+        });
+        return;
+      }
       if (!result.success) {
         setError(result.error ?? "Override failed.");
         return;
@@ -302,8 +348,34 @@ export default function Stage2DrawPage() {
                 : "Stage 2 is not accepted yet."}
             </p>
 
-            {error && <p className="c2-error" role="alert">{error}</p>}
+            {error && (
+              <p className="c2-error" role="alert" aria-live="assertive">
+                {error}
+              </p>
+            )}
             {message && <p className="c2-success" role="status">{message}</p>}
+
+            {confirmation && (
+              <div className="c2-form-card" role="alert">
+                <p>{confirmation.message}</p>
+                <div className="c2-btn-group">
+                  <button
+                    type="button"
+                    className="c2-btn c2-btn--secondary"
+                    onClick={() => setConfirmation(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="c2-btn c2-btn--danger"
+                    onClick={() => void confirmation.onConfirm()}
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="c2-btn-group">
               <button
@@ -314,6 +386,16 @@ export default function Stage2DrawPage() {
               >
                 {busy ? "Working…" : assignments.length > 0 ? "Rerun Stage 2 Draw" : "Start Stage 2 Draw"}
               </button>
+              {dates.length === 0 && pairs.length > 0 && (
+                <button
+                  type="button"
+                  className="c2-btn c2-btn--primary"
+                  onClick={() => void acceptUndated()}
+                  disabled={busy}
+                >
+                  {busy ? "Working…" : "Accept Stage 2 without dates"}
+                </button>
+              )}
               {assignments.length > 0 && (
                 <button
                   type="button"

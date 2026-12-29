@@ -184,6 +184,42 @@ describe("public schedule selection", () => {
     expect(empty.archive).toEqual([]);
   });
 
+  it("places undated published sprints after dated ones, by publish time", () => {
+    const demo = getDemoSchedule();
+    const undatedNewer: Sprint = {
+      ...demo.current!,
+      id: "sprint-undated-new",
+      name: "Undated New",
+      startDate: "",
+      endDate: "",
+      publishedAt: "2026-05-02T09:00:00.000Z",
+    };
+    const undatedOlder: Sprint = {
+      ...demo.current!,
+      id: "sprint-undated-old",
+      name: "Undated Old",
+      startDate: "",
+      endDate: "",
+      publishedAt: "2026-05-01T09:00:00.000Z",
+    };
+    const result = selectSchedule(
+      [undatedNewer, undatedOlder, demo.current!, demo.upNext!],
+      DEMO_COURSE_TITLE,
+      "Africa/Lagos",
+      DEMO_TODAY,
+    );
+    // Dated sprint stays current; undated ones never jump ahead of it.
+    expect(result.current?.id).toBe("sprint-2");
+
+    const undatedOnly = selectSchedule(
+      [undatedNewer, undatedOlder],
+      DEMO_COURSE_TITLE,
+      "Africa/Lagos",
+      DEMO_TODAY,
+    );
+    expect(undatedOnly.current?.id).toBe("sprint-undated-old");
+  });
+
   it("keeps archived sprints newest first and ignores drafts", () => {
     const demo = getDemoSchedule();
     const draft: Sprint = {

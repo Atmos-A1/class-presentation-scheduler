@@ -47,6 +47,38 @@ export function validateStage1Counts(topicCount: number, presenterCount: number)
     if (topicCount > 2 * presenterCount) {
       errors.push(`Too many topics: ${topicCount} exceeds 2× presenters (${2 * presenterCount}).`);
     }
+    // Stage 2 has one date per accepted pair, so a presenter can occupy at most
+    // ceil(topicCount / 2) slots without sitting next to themselves. Balanced
+    // allocation only violates this when one presenter gets more than that.
+    const maxBalanced = Math.ceil(topicCount / presenterCount);
+    const maxNoBackToBack = Math.ceil(topicCount / 2);
+    if (maxBalanced > maxNoBackToBack) {
+      errors.push(
+        "With one presenter, at most one topic can be assigned because no presenter may present back to back.",
+      );
+    }
+  }
+  return errors;
+}
+
+export function validateStage1BackToBackFeasibility(
+  assignments: Array<{ topicId: string; presenterId: string }>,
+  topicCount: number,
+  presenterNames: Record<string, string> = {},
+): string[] {
+  const counts = new Map<string, number>();
+  for (const assignment of assignments) {
+    counts.set(assignment.presenterId, (counts.get(assignment.presenterId) ?? 0) + 1);
+  }
+  const maxAllowed = Math.ceil(topicCount / 2);
+  const errors: string[] = [];
+  for (const [presenterId, count] of counts) {
+    if (count > maxAllowed) {
+      const name = presenterNames[presenterId] ?? presenterId;
+      errors.push(
+        `No valid date order is possible: ${name} has ${count} topics, but at most ${maxAllowed} can be scheduled without presenting back to back. Redistribute topics or reduce that presenter's topics.`,
+      );
+    }
   }
   return errors;
 }
@@ -71,10 +103,81 @@ export function validateStage1Assignments(
 // ---- Stage 2 validation (ADR-004) ----
 // Each accepted Stage 1 pair (topic -> presenter) is assigned to exactly one date,
 // one pair per date, and every date gets exactly one pair.
+export interface Stage2DateLike {
+  id: string;
+  date?: string;
+  position?: number;
+}
+
+export interface BackToBackConflict {
+  presenterId: string;
+  firstDateId: string;
+  secondDateId: string;
+  firstDate: string;
+  secondDate: string;
+}
+
+function orderedDates<T extends Stage2DateLike>(dates: T[]): T[] {
+  return dates
+    .map((date, index) => ({ date, index }))
+    .sort((a, b) => {
+      const aPos = typeof a.date.position === "number" ? a.date.position : a.index;
+      const bPos = typeof b.date.position === "number" ? b.date.position : b.index;
+      return (
+        aPos - bPos ||
+        (a.date.date ?? "").localeCompare(b.date.date ?? "") ||
+        a.index - b.index
+      );
+    })
+    .map((entry) => entry.date);
+}
+
+export function findBackToBackConflicts(
+  assignments: Array<{ presenterId: string; dateId: string }>,
+  dates: Stage2DateLike[],
+): BackToBackConflict[] {
+  const ordered = orderedDates(dates);
+  const presenterByDate = new Map<string, string>();
+  for (const assignment of assignments) {
+    if (!presenterByDate.has(assignment.dateId)) {
+      presenterByDate.set(assignment.dateId, assignment.presenterId);
+    }
+  }
+  const conflicts: BackToBackConflict[] = [];
+  for (let i = 1; i < ordered.length; i += 1) {
+    const first = ordered[i - 1];
+    const second = ordered[i];
+    const firstPresenter = presenterByDate.get(first.id);
+    const secondPresenter = presenterByDate.get(second.id);
+    if (firstPresenter && firstPresenter === secondPresenter) {
+      conflicts.push({
+        presenterId: firstPresenter,
+        firstDateId: first.id,
+        secondDateId: second.id,
+        firstDate: first.date ?? first.id,
+        secondDate: second.date ?? second.id,
+      });
+    }
+  }
+  return conflicts;
+}
+
+export function validateNoBackToBack(
+  assignments: Array<{ presenterId: string; dateId: string }>,
+  dates: Stage2DateLike[],
+  presenterNames: Record<string, string> = {},
+): string[] {
+  return findBackToBackConflicts(assignments, dates).map((conflict) => {
+    const name = presenterNames[conflict.presenterId] ?? conflict.presenterId;
+    return `Back-to-back presenting is not allowed: ${name} is assigned to ${conflict.firstDate} and ${conflict.secondDate}.`;
+  });
+}
+
 export function validateStage2(
   assignments: Array<{ topicId: string; presenterId: string; dateId: string }>,
-  dates: Array<{ id: string }>,
+  dates: Stage2DateLike[],
   stage1Pairs: Array<{ topicId: string; presenterId: string }>,
+  presenterNames: Record<string, string> = {},
 ): string[] {
   const errors: string[] = [];
   if (dates.length === 0) errors.push("No dates available for Stage 2.");
@@ -106,7 +209,154 @@ export function validateStage2(
   for (const key of requiredPairs) {
     if (!seenPairs.has(key)) errors.push(`Accepted pair not assigned to a date: ${key}`);
   }
+  errors.push(...validateNoBackToBack(assignments, dates, presenterNames));
   return errors;
+}
+
+/** Arranges accepted pairs across dates with no presenter on consecutive dates. */
+export function arrangeStage2Assignments(
+  pairs: Array<{ topicId: string; presenterId: string }>,
+  dates: Stage2DateLike[],
+  presenterNames: Record<string, string> = {},
+  random: () => number = Math.random,
+): { assignments: Array<{ topicId: string; presenterId: string; dateId: string }>; error: string | null } {
+  if (pairs.length === 0) return { assignments: [], error: "Stage 1 must be accepted before Stage 2." };
+  if (dates.length === 0) return { assignments: [], error: "No dates found for this sprint." };
+  if (pairs.length !== dates.length) {
+    return {
+      assignments: [],
+      error: `Date count (${dates.length}) must equal pair count (${pairs.length}).`,
+    };
+  }
+  const ordered = orderedDates(dates);
+  const counts = new Map<string, number>();
+  for (const pair of pairs) {
+    counts.set(pair.presenterId, (counts.get(pair.presenterId) ?? 0) + 1);
+  }
+  const maxAllowed = Math.ceil(ordered.length / 2);
+  for (const [presenterId, count] of counts) {
+    if (count > maxAllowed) {
+      const name = presenterNames[presenterId] ?? presenterId;
+      return {
+        assignments: [],
+        error: `No arrangement avoids back-to-back presentations: ${name} has ${count} slots out of ${ordered.length}, so at most ${maxAllowed} can be placed without sitting next to themselves. Reduce that presenter's topics or redistribute topics among presenters.`,
+      };
+    }
+  }
+
+  const remaining = [...pairs];
+  for (let i = remaining.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
+  }
+  const arranged: Array<{ topicId: string; presenterId: string; dateId: string }> = [];
+
+  const place = (dateIndex: number, lastPresenterId: string | null): boolean => {
+    if (dateIndex === ordered.length) return true;
+    const triedPresenters = new Set<string>();
+    for (let i = 0; i < remaining.length; i += 1) {
+      const candidate = remaining[i];
+      if (candidate.presenterId === lastPresenterId) continue;
+      if (triedPresenters.has(candidate.presenterId)) continue;
+      triedPresenters.add(candidate.presenterId);
+      remaining.splice(i, 1);
+      arranged.push({ ...candidate, dateId: ordered[dateIndex].id });
+      if (place(dateIndex + 1, candidate.presenterId)) return true;
+      arranged.pop();
+      remaining.splice(i, 0, candidate);
+    }
+    return false;
+  };
+
+  if (!place(0, null)) {
+    return {
+      assignments: [],
+      error:
+        "No arrangement avoids back-to-back presentations for these pairs and dates. Reduce a presenter's topics or redistribute topics among presenters.",
+    };
+  }
+  const errors = validateStage2(arranged, ordered, pairs, presenterNames);
+  if (errors.length > 0) return { assignments: [], error: errors.join(" ") };
+  return { assignments: arranged, error: null };
+}
+
+/** Orders accepted pairs so no presenter appears on adjacent slots (undated Stage 2). */
+export function arrangeStage2Sequence(
+  pairs: Array<{ topicId: string; presenterId: string }>,
+  presenterNames: Record<string, string> = {},
+  random: () => number = Math.random,
+): { sequence: Array<{ topicId: string; presenterId: string }>; error: string | null } {
+  if (pairs.length === 0) {
+    return { sequence: [], error: "Stage 1 must be accepted before Stage 2." };
+  }
+  const pseudoDates = pairs.map((_, index) => ({
+    id: `slot-${index + 1}`,
+    date: "",
+    position: index + 1,
+  }));
+  const arranged = arrangeStage2Assignments(pairs, pseudoDates, presenterNames, random);
+  if (arranged.error) return { sequence: [], error: arranged.error };
+  return {
+    sequence: arranged.assignments.map((assignment) => ({
+      topicId: assignment.topicId,
+      presenterId: assignment.presenterId,
+    })),
+    error: null,
+  };
+}
+
+export interface AttachmentSlot {
+  id: string;
+  topicId: string;
+  presenterId: string;
+}
+
+export interface AttachmentDate {
+  id: string;
+  date: string;
+}
+
+/** Pairs ordered slots with ordered dates without reshuffling or clearing completion. */
+export function planDateAttachment(
+  slots: AttachmentSlot[],
+  dates: AttachmentDate[],
+  presenterNames: Record<string, string> = {},
+): {
+  attachments: Array<{ slotId: string; dateId: string; date: string }>;
+  error: string | null;
+} {
+  if (slots.length === 0) {
+    return { attachments: [], error: "No slots exist to attach dates to." };
+  }
+  if (dates.length < slots.length) {
+    return {
+      attachments: [],
+      error: `Not enough dates: ${slots.length} slots need ${slots.length} dates, but only ${dates.length} found. Nothing changed.`,
+    };
+  }
+  if (dates.length > slots.length) {
+    return {
+      attachments: [],
+      error: `Too many dates: ${dates.length} dates for ${slots.length} slots. Remove extra dates before attaching. Nothing changed.`,
+    };
+  }
+  for (let i = 1; i < slots.length; i += 1) {
+    if (slots[i].presenterId === slots[i - 1].presenterId) {
+      const name = presenterNames[slots[i].presenterId] ?? slots[i].presenterId;
+      return {
+        attachments: [],
+        error: `No back-to-back presenting: ${name} would present on consecutive dates. Change the slot order before attaching dates. Nothing changed.`,
+      };
+    }
+  }
+  return {
+    attachments: slots.map((slot, index) => ({
+      slotId: slot.id,
+      dateId: dates[index].id,
+      date: dates[index].date,
+    })),
+    error: null,
+  };
 }
 
 // ---- Publish gate ----

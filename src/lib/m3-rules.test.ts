@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  arrangeStage2Assignments,
+  arrangeStage2Sequence,
   archiveSprint,
   buildArchiveSnapshots,
   canEditSprint,
@@ -7,6 +9,8 @@ import {
   canRemovePresenter,
   checkPublishGate,
   completeSlot,
+  findBackToBackConflicts,
+  planDateAttachment,
   invalidateOnDateEdit,
   isReadyToArchive,
   publishSprint,
@@ -15,7 +19,9 @@ import {
   unpublishSprint,
   validateStage1Counts,
   validateStage1Assignments,
+  validateStage1BackToBackFeasibility,
   validateStage2,
+  validateNoBackToBack,
 } from "@/lib/m3-rules";
 
 describe("stage 1 validation", () => {
@@ -84,6 +90,168 @@ describe("stage 2 validation", () => {
         pairs,
       ).length,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("no back-to-back presenting", () => {
+  const dates = [
+    { id: "d1", date: "2026-03-02", position: 1 },
+    { id: "d2", date: "2026-03-03", position: 2 },
+    { id: "d3", date: "2026-03-04", position: 3 },
+  ];
+  const pairs = [
+    { topicId: "t1", presenterId: "p1" },
+    { topicId: "t2", presenterId: "p1" },
+    { topicId: "t3", presenterId: "p2" },
+  ];
+
+  it("flags the same presenter on consecutive dates", () => {
+    const bad = [
+      { topicId: "t1", presenterId: "p1", dateId: "d1" },
+      { topicId: "t2", presenterId: "p1", dateId: "d2" },
+      { topicId: "t3", presenterId: "p2", dateId: "d3" },
+    ];
+    expect(findBackToBackConflicts(bad, dates)).toHaveLength(1);
+    expect(validateStage2(bad, dates, pairs, { p1: "Amara" }).join(" ")).toContain("Amara");
+  });
+
+  it("arranges pairs so no presenter sits back-to-back", () => {
+    const arranged = arrangeStage2Assignments(pairs, dates, { p1: "Amara" }, () => 0.5);
+    expect(arranged.error).toBeNull();
+    expect(arranged.assignments).toHaveLength(3);
+    expect(findBackToBackConflicts(arranged.assignments, dates)).toEqual([]);
+    expect(validateNoBackToBack(arranged.assignments, dates)).toEqual([]);
+  });
+
+  it("reports when back-to-back cannot be avoided", () => {
+    const stuck = arrangeStage2Assignments(
+      [
+        { topicId: "t1", presenterId: "p1" },
+        { topicId: "t2", presenterId: "p1" },
+      ],
+      dates.slice(0, 2),
+      { p1: "Amara" },
+    );
+    expect(stuck.error).toContain("Amara");
+  });
+});
+
+describe("Stage 1 back-to-back feasibility", () => {
+  it("allows a presenter to have several topics when feasible", () => {
+    const twoOfFour = [
+      { topicId: "t1", presenterId: "p1" },
+      { topicId: "t2", presenterId: "p1" },
+      { topicId: "t3", presenterId: "p2" },
+      { topicId: "t4", presenterId: "p2" },
+    ];
+    const threeOfFive = [
+      { topicId: "t1", presenterId: "p1" },
+      { topicId: "t2", presenterId: "p1" },
+      { topicId: "t3", presenterId: "p1" },
+      { topicId: "t4", presenterId: "p2" },
+      { topicId: "t5", presenterId: "p2" },
+    ];
+    expect(validateStage1BackToBackFeasibility(twoOfFour, 4, { p1: "Amara", p2: "Bola" })).toEqual([]);
+    expect(validateStage1BackToBackFeasibility(threeOfFive, 5, { p1: "Amara", p2: "Bola" })).toEqual([]);
+  });
+
+  it("blocks only when one presenter has more than ceil(total / 2)", () => {
+    const threeOfFour = [
+      { topicId: "t1", presenterId: "p1" },
+      { topicId: "t2", presenterId: "p1" },
+      { topicId: "t3", presenterId: "p1" },
+      { topicId: "t4", presenterId: "p2" },
+    ];
+    const result = validateStage1BackToBackFeasibility(threeOfFour, 4, { p1: "Amara", p2: "Bola" });
+    expect(result).toHaveLength(1);
+    expect(result[0]).toContain("Amara");
+    expect(result[0]).not.toContain("Add dates");
+
+    const lonePresenterOneSlot = [{ topicId: "t1", presenterId: "p1" }];
+    expect(validateStage1BackToBackFeasibility(lonePresenterOneSlot, 1, { p1: "Amara" })).toEqual([]);
+  });
+});
+
+describe("Stage 2 error messages", () => {
+  it("uses presenter names and does not suggest adding dates", () => {
+    const dates = [
+      { id: "d1", date: "2027-01-04", position: 1 },
+      { id: "d2", date: "2027-01-05", position: 2 },
+      { id: "d3", date: "2027-01-06", position: 3 },
+      { id: "d4", date: "2027-01-07", position: 4 },
+    ];
+    const pairs = [
+      { topicId: "t1", presenterId: "p1" },
+      { topicId: "t2", presenterId: "p1" },
+      { topicId: "t3", presenterId: "p1" },
+      { topicId: "t4", presenterId: "p2" },
+    ];
+    const result = arrangeStage2Assignments(pairs, dates, { p1: "Amara", p2: "Bola" });
+    expect(result.error).toContain("Amara");
+    expect(result.error).not.toContain("Add dates");
+  });
+});
+
+describe("undated Stage 2 and date attachment", () => {
+  it("orders a 30-topic sprint without adjacent presenters", () => {
+    const pairs = Array.from({ length: 30 }, (_, i) => ({
+      topicId: `t${i + 1}`,
+      presenterId: `p${(i % 5) + 1}`,
+    }));
+    const names = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`p${n}`, `Presenter ${n}`]));
+    const result = arrangeStage2Sequence(pairs, names, () => 0.5);
+    expect(result.error).toBeNull();
+    expect(result.sequence).toHaveLength(30);
+    for (let i = 1; i < result.sequence.length; i += 1) {
+      expect(result.sequence[i].presenterId).not.toBe(result.sequence[i - 1].presenterId);
+    }
+  });
+
+  it("plans 30 dates onto 30 slots in order", () => {
+    const slots = Array.from({ length: 30 }, (_, i) => ({
+      id: `s${i + 1}`,
+      topicId: `t${i + 1}`,
+      presenterId: `p${(i % 5) + 1}`,
+    }));
+    const dates = Array.from({ length: 30 }, (_, i) => ({
+      id: `d${i + 1}`,
+      date: `2027-01-${String((i % 28) + 1).padStart(2, "0")}`,
+    }));
+    const names = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`p${n}`, `Presenter ${n}`]));
+    const plan = planDateAttachment(slots, dates, names);
+    expect(plan.error).toBeNull();
+    expect(plan.attachments).toHaveLength(30);
+    expect(plan.attachments[0].slotId).toBe("s1");
+    expect(plan.attachments[29].slotId).toBe("s30");
+  });
+
+  it("refuses too few dates without changing anything", () => {
+    const slots = [
+      { id: "s1", topicId: "t1", presenterId: "p1" },
+      { id: "s2", topicId: "t2", presenterId: "p2" },
+    ];
+    const plan = planDateAttachment(slots, [{ id: "d1", date: "2027-01-04" }], {
+      p1: "Amara",
+      p2: "Bola",
+    });
+    expect(plan.attachments).toEqual([]);
+    expect(plan.error).toContain("Not enough dates");
+    expect(plan.error).toContain("Nothing changed");
+  });
+
+  it("refuses back-to-back presenters in the existing slot order", () => {
+    const slots = [
+      { id: "s1", topicId: "t1", presenterId: "p1" },
+      { id: "s2", topicId: "t2", presenterId: "p1" },
+    ];
+    const dates = [
+      { id: "d1", date: "2027-01-04" },
+      { id: "d2", date: "2027-01-05" },
+    ];
+    const plan = planDateAttachment(slots, dates, { p1: "Amara" });
+    expect(plan.attachments).toEqual([]);
+    expect(plan.error).toContain("Amara");
+    expect(plan.error).toContain("No back-to-back");
   });
 });
 

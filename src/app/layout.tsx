@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { C2ScrollRestoration } from "@/components/timetable/c2-scroll-restoration";
 import { C2ScrollReveal } from "@/components/timetable/c2-scroll-reveal";
 import { C2SheetProvider } from "@/components/timetable/c2-sheet-provider";
+import { C2UsageTracker } from "@/components/timetable/c2-usage-tracker";
 import { C2_COPY } from "@/content/copy";
 import { buildPublicSchedule } from "@/lib/public-schedule";
 import "./globals.css";
@@ -65,6 +66,9 @@ export default function RootLayout({
             </Suspense>
             <Suspense fallback={null}>
               <C2ScrollRestoration />
+            </Suspense>
+            <Suspense fallback={null}>
+              <C2UsageTracker />
             </Suspense>
             {children}
           </C2SheetProvider>

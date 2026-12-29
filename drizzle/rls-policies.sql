@@ -11,6 +11,10 @@ ALTER TABLE slots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE draw_drafts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_login_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE topic_generation_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usage_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usage_daily ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public_holidays ENABLE ROW LEVEL SECURITY;
 
 -- deny-by-default: no policies for anon/authenticated
 -- All access goes through service-role connection

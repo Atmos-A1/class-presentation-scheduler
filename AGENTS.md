@@ -26,11 +26,11 @@ Delta on top of the global `~/.config/opencode/AGENTS.md`. This is a public web 
 - `src/app/timetable.css` — all visual tokens and scoped `.c2-*` rules: light/dark themes, cards, hover lift, scroll reveal, theme transition, sheet, load motion
 - `src/app/page.tsx`, `src/app/archive/page.tsx`, `src/app/archive/[sprintId]/page.tsx` — public DB-backed routes (Suspense around cached reads; archive detail `notFound()`)
 - `src/app/layout.tsx`, `src/app/not-found.tsx` — shared shell, dynamic DB course title/metadata, shared 404
-- `src/app/admin/*` — owner admin: `login`, dashboard (`/admin`), `settings`, `roster`, `topics`, `sprints` (+ `new`), `sprint-dates`, `stage-1`, `stage-2`, `sprint-lifecycle`
+- `src/app/admin/*` — owner admin: `login`, dashboard (`/admin`), `settings`, `roster`, `topics`, `sprints` (+ `new`), `sprint-dates`, `stage-1`, `stage-2`, `sprint-lifecycle`, `usage`
 - `src/proxy.ts` — Next 16 proxy: verifies/refreshes signed `c2_session` cookie for `/admin*`
 - `src/actions/*.ts` — server actions (`auth`, `settings`, `roster`, `topics`, `sprints`); every export guarded by `requireAdmin()` and writes `audit_log` + invalidates the public cache tag
-- `src/db/schema.ts`, `src/db/index.ts` — Drizzle schema (9 tables) and null-safe `db` client
-- `src/lib/` — `session.ts` (Web Crypto HMAC token), `require-admin.ts`, `audit.ts`, `public-schedule.ts` (`use cache`, `PUBLIC_SCHEDULE_TAG`), `m3-rules.ts` (draw/gate/archive/lifecycle/roster/date-edit rules), `settings.ts`, `schedule.ts`
+- `src/db/schema.ts`, `src/db/index.ts` — Drizzle schema (12 tables incl. `topic_generation_state`, `usage_events`, `usage_daily`) and null-safe `db` client
+- `src/lib/` — `session.ts` (Web Crypto HMAC token), `require-admin.ts`, `audit.ts`, `public-schedule.ts` (`use cache`, `PUBLIC_SCHEDULE_TAG`), `m3-rules.ts` (draw/gate/archive/lifecycle/roster/date-edit + no-back-to-back rules), `settings.ts`, `schedule.ts`, `topic-planning.ts`/`topic-generation.ts`/`topic-dedupe.ts` (70/15/15 DeepSeek topic mix, strict JSON, dedupe), `usage.ts` (anonymous counts)
 - `src/components/timetable/` — `c2-chrome.tsx` (`C2Page`/`C2Main` with per-route `idPrefix` skip link + main id), `c2-home.tsx`, `c2-spotlight.tsx`, `c2-timetable.tsx`, `c2-archive.tsx`, `c2-sheet-provider.tsx`, `c2-slot-button.tsx`, `c2-theme-toggle.tsx`, `c2-scroll-reveal.tsx`, `c2-scroll-restoration.tsx`
 - `src/components/admin/admin-nav.tsx` — admin section links + logout form
 - `src/components/icons.tsx` — stroke icons including Moon/Sun

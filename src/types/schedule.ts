@@ -40,6 +40,8 @@ export interface Sprint {
   status: SprintStatus;
   startDate: string;
   endDate: string;
+  /** Epoch/ISO publish timestamp; orders undated published sprints after dated ones. */
+  publishedAt?: string | null;
   slotCount: number;
   slots: Slot[];
 }

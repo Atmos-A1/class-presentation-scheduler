@@ -29,7 +29,7 @@ function SprintHero({
   const percent = getProgressPercent(sprint);
 
   return (
-    <section aria-label={sprint.name} className="c2-hero">
+    <section aria-label={sprint.name} className="c2-hero" id="current-sprint">
       <div className="c2-hero-top">
         <p className="c2-kicker">
           <span aria-hidden="true" className="c2-kicker-index">
@@ -48,7 +48,9 @@ function SprintHero({
             {sprint.name}
           </h1>
           <p className="c2-hero-range">
-            {formatSprintRange(sprint.startDate, sprint.endDate)}
+            {sprint.startDate && sprint.endDate
+              ? formatSprintRange(sprint.startDate, sprint.endDate)
+              : C2_COPY.home.tbaDateLabel}
           </p>
         </div>
 
@@ -105,6 +107,8 @@ function EmptySchedule({
       aria-label={C2_COPY.home.emptyTitle}
       className="c2-empty"
       data-c2-reveal
+      suppressHydrationWarning
+      id="current-sprint"
     >
       <p className="c2-kicker">{C2_COPY.home.emptyKicker}</p>
       <h1 className="c2-hero-name c2-empty-title">
@@ -140,7 +144,7 @@ function C2TopicsAssigned({ sprint }: { sprint: Sprint }): ReactElement {
 
   return (
     <>
-      <section aria-label={sprint.name} className="c2-hero">
+      <section aria-label={sprint.name} className="c2-hero" id="current-sprint">
         <div className="c2-hero-top">
           <p className="c2-kicker">
             <span aria-hidden="true" className="c2-kicker-index">
@@ -159,7 +163,7 @@ function C2TopicsAssigned({ sprint }: { sprint: Sprint }): ReactElement {
       </section>
 
       <section aria-label={C2_COPY.home.tbaTitle} className="c2-section">
-        <div className="c2-grid c2-section-head" data-c2-reveal>
+        <div className="c2-grid c2-section-head" data-c2-reveal suppressHydrationWarning>
           <div className="c2-section-head-main">
             <p className="c2-kicker">
               <span aria-hidden="true" className="c2-kicker-index">
@@ -216,7 +220,7 @@ export function C2HomeExperience({
             <C2Legend />
 
             <section aria-label={C2_COPY.home.thisSprint} className="c2-section">
-              <div className="c2-grid c2-section-head" data-c2-reveal>
+              <div className="c2-grid c2-section-head" data-c2-reveal suppressHydrationWarning>
                 <div className="c2-section-head-main">
                   <p className="c2-kicker">
                     <span aria-hidden="true" className="c2-kicker-index">
@@ -250,7 +254,7 @@ export function C2HomeExperience({
                   aria-label={C2_COPY.home.upNext}
                   className="c2-section c2-section--upnext"
                 >
-                  <div className="c2-grid c2-section-head" data-c2-reveal>
+                  <div className="c2-grid c2-section-head" data-c2-reveal suppressHydrationWarning>
                     <div className="c2-section-head-main">
                       <p className="c2-kicker">
                         <span aria-hidden="true" className="c2-kicker-index">
@@ -268,7 +272,9 @@ export function C2HomeExperience({
                       </p>
                       <p className="c2-mono-label c2-section-meta">
                         {upNext.name} ·{" "}
-                        {formatSprintRange(upNext.startDate, upNext.endDate)}
+                        {upNext.startDate && upNext.endDate
+                          ? formatSprintRange(upNext.startDate, upNext.endDate)
+                          : C2_COPY.home.tbaDateLabel}
                       </p>
                     </div>
                   </div>

@@ -8,8 +8,10 @@ import { and, eq, isNull } from "drizzle-orm";
 import { updateTag } from "next/cache";
 import { db } from "@/db";
 import {
+  audit_log,
   draw_drafts,
   presenters,
+  public_holidays,
   site_settings,
   slots,
   sprint_dates,
@@ -18,15 +20,18 @@ import {
 } from "@/db/schema";
 import { writeAuditLog } from "@/lib/audit";
 import {
+  arrangeStage2Sequence,
   checkPublishGate,
   isReadyToArchive,
+  planDateAttachment,
   validateStage1Assignments,
+  validateStage1BackToBackFeasibility,
   validateStage1Counts,
   validateStage2,
 } from "@/lib/m3-rules";
 import { PUBLIC_SCHEDULE_TAG } from "@/lib/public-schedule";
 import { requireAdmin } from "@/lib/require-admin";
-import { addDays, getWeekdayIndex } from "@/lib/schedule";
+import { addDays, getWeekdayIndex, isActiveWeekday, isDateInWindow, isHoliday, isValidSprintStartDate, sprintWindowEnd } from "@/lib/schedule";
 import { ALLOWED_WEEKDAYS, normalizeWeekdays } from "@/lib/settings";
 
 const nowIso = () => new Date().toISOString();
@@ -53,26 +58,62 @@ async function loadSprint(id: string) {
 }
 
 const ARCHIVED_ERROR = "Archived sprints are read-only. Reopen the sprint to make changes.";
+async function loadHolidayDates(): Promise<string[]> {
+  if (!db) return [];
+  try {
+    const rows = await db
+      .select({ date: public_holidays.date })
+      .from(public_holidays)
+      .orderBy(public_holidays.date);
+    return rows.map((row) => row.date);
+  } catch {
+    return [];
+  }
+}
+
 
 // ---- Reads ----
+
+function dateRangesFromRows(
+  rows: Array<{ sprint_id: string; date: string }>,
+): Map<string, { start: string; end: string }> {
+  const ranges = new Map<string, { start: string; end: string }>();
+  for (const row of rows) {
+    const current = ranges.get(row.sprint_id);
+    if (!current) {
+      ranges.set(row.sprint_id, { start: row.date, end: row.date });
+    } else {
+      if (row.date < current.start) current.start = row.date;
+      if (row.date > current.end) current.end = row.date;
+    }
+  }
+  return ranges;
+}
 
 export async function listSprints(): Promise<Array<{
   id: string; name: string; status: string; topic_target: number | null;
   start_date: string | null; end_date: string | null;
+  date_window_start: string | null; date_window_end: string | null;
   draw_topic_accepted_at: string | null; draw_date_accepted_at: string | null;
   published_at: string | null; archived_at: string | null; removed_at: string | null;
 }>> {
   await requireAdmin();
   if (!db) return [];
   try {
-    const rows = await db.select().from(sprints);
+    const [rows, dateRows] = await Promise.all([
+      db.select().from(sprints),
+      db.select({ sprint_id: sprint_dates.sprint_id, date: sprint_dates.date }).from(sprint_dates),
+    ]);
+    const ranges = dateRangesFromRows(dateRows);
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
       status: r.status,
       topic_target: r.topic_target,
-      start_date: r.start_date,
-      end_date: r.end_date,
+      start_date: ranges.get(r.id)?.start ?? null,
+      end_date: ranges.get(r.id)?.end ?? null,
+      date_window_start: r.date_window_start,
+      date_window_end: r.date_window_end,
       draw_topic_accepted_at: r.draw_topic_accepted_at,
       draw_date_accepted_at: r.draw_date_accepted_at,
       published_at: r.published_at,
@@ -87,19 +128,35 @@ export async function listSprints(): Promise<Array<{
 export async function getSprint(id: string): Promise<{
   id: string; name: string; status: string; topic_target: number | null;
   start_date: string | null; end_date: string | null;
+  date_window_start: string | null; date_window_end: string | null;
   draw_topic_accepted_at: string | null; draw_date_accepted_at: string | null;
   published_at: string | null; archived_at: string | null; removed_at: string | null;
 } | null> {
   await requireAdmin();
   const r = await loadSprint(id);
-  if (!r) return null;
+  if (!r || !db) return null;
+  const dateRows = await db
+    .select({ date: sprint_dates.date })
+    .from(sprint_dates)
+    .where(eq(sprint_dates.sprint_id, id));
+  const range = dateRows.length > 0
+    ? dateRows.reduce(
+        (acc, row) => ({
+          start: row.date < acc.start ? row.date : acc.start,
+          end: row.date > acc.end ? row.date : acc.end,
+        }),
+        { start: dateRows[0].date, end: dateRows[0].date },
+      )
+    : null;
   return {
     id: r.id,
     name: r.name,
     status: r.status,
     topic_target: r.topic_target,
-    start_date: r.start_date,
-    end_date: r.end_date,
+    start_date: range?.start ?? null,
+    end_date: range?.end ?? null,
+    date_window_start: r.date_window_start,
+    date_window_end: r.date_window_end,
     draw_topic_accepted_at: r.draw_topic_accepted_at,
     draw_date_accepted_at: r.draw_date_accepted_at,
     published_at: r.published_at,
@@ -209,21 +266,24 @@ export async function getPublishGate(sprintId: string): Promise<{
 export async function createSprint(formData: FormData) {
   await requireAdmin();
   const name = String(formData.get("name") ?? "").trim();
-  const startDate = String(formData.get("startDate") ?? "").trim();
-  const endDate = String(formData.get("endDate") ?? "").trim();
   const rawTarget = String(formData.get("topicTarget") ?? "30").trim();
+  const startDate = String(formData.get("startDate") ?? "").trim();
 
   if (!name) return { error: "Sprint name is required." };
-  if (startDate && !isValidIsoDate(startDate)) return { error: "Start date is invalid." };
-  if (endDate && !isValidIsoDate(endDate)) return { error: "End date is invalid." };
-  if (startDate && endDate && endDate < startDate) {
-    return { error: "End date must be on or after the start date." };
-  }
   const topicTarget = Number(rawTarget);
   if (!Number.isInteger(topicTarget) || topicTarget <= 0) {
     return { error: "Topic target must be a positive whole number." };
   }
   if (!db) return { error: "Database not configured." };
+
+  const [settings] = await db.select().from(site_settings).limit(1);
+  const timeZone = settings?.timezone ?? "Africa/Lagos";
+  const activeDays = normalizeWeekdays(settings?.active_weekdays ?? "Mon,Tue,Wed,Thu,Fri");
+  const holidays = await loadHolidayDates();
+  if (!isValidSprintStartDate(startDate, timeZone, activeDays, holidays)) {
+    return { error: "Start date must be an active weekday today or later in the current year." };
+  }
+  const windowEnd = sprintWindowEnd(startDate, activeDays, holidays);
 
   try {
     const now = nowIso();
@@ -231,14 +291,14 @@ export async function createSprint(formData: FormData) {
       .insert(sprints)
       .values({
         name,
-        start_date: startDate || null,
-        end_date: endDate || null,
         topic_target: topicTarget,
+        date_window_start: startDate,
+        date_window_end: windowEnd,
         created_at: now,
         updated_at: now,
       })
       .returning({ id: sprints.id });
-    await writeAuditLog("sprint.create", row.id, { name, startDate, endDate, topicTarget });
+    await writeAuditLog("sprint.create", row.id, { name, topicTarget });
     await revalidatePublic();
     return { success: true, sprintId: row.id };
   } catch (e) {
@@ -277,21 +337,103 @@ export async function removeSprint(sprintId: string) {
   const sprint = await loadSprint(sprintId);
   if (!sprint) return { success: false, error: "Sprint not found." };
   try {
-    if (sprint.status === "draft") {
-      await db.delete(sprints).where(eq(sprints.id, sprintId));
-      await writeAuditLog("sprint.delete", null, { sprintId, name: sprint.name });
-      await revalidatePublic();
-      return { success: true, soft: false };
-    }
-    await db
-      .update(sprints)
-      .set({ removed_at: nowIso(), updated_at: nowIso() })
-      .where(eq(sprints.id, sprintId));
-    await writeAuditLog("sprint.remove", sprintId, { name: sprint.name });
+    const now = nowIso();
+    await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select({ id: sprints.id, name: sprints.name, status: sprints.status })
+        .from(sprints)
+        .where(eq(sprints.id, sprintId))
+        .limit(1)
+        .for("update");
+      if (!locked) throw new Error("Sprint not found.");
+      if (locked.status === "draft") {
+        await tx.delete(sprints).where(eq(sprints.id, sprintId));
+        await tx.insert(audit_log).values({
+          actor: "owner",
+          action: "sprint.delete",
+          sprint_id: null,
+          payload: { sprintId, name: locked.name } as never,
+          created_at: now,
+        });
+      } else {
+        await tx
+          .update(sprints)
+          .set({ removed_at: now, updated_at: now })
+          .where(eq(sprints.id, sprintId));
+        await tx.insert(audit_log).values({
+          actor: "owner",
+          action: "sprint.remove",
+          sprint_id: sprintId,
+          payload: { name: locked.name } as never,
+          created_at: now,
+        });
+      }
+    });
     await revalidatePublic();
-    return { success: true, soft: true };
+    return { success: true, soft: sprint.status !== "draft" };
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : "DB delete failed." };
+  }
+}
+
+/** Clear the Stage 1 draw while keeping every topic in the bank. */
+export async function clearStage1Draw(sprintId: string): Promise<{
+  success: boolean;
+  error?: string;
+  deletedSlots?: number;
+}> {
+  await requireAdmin();
+  if (!db) return { success: false, error: "Database not configured." };
+  const sprint = await loadSprint(sprintId);
+  if (!sprint) return { success: false, error: "Sprint not found." };
+  if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
+  if (sprint.status === "published") {
+    return {
+      success: false,
+      error: "Cannot clear the draw for a published sprint. Unpublish it first.",
+    };
+  }
+  try {
+    const now = nowIso();
+    const deletedSlots = await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select({ id: sprints.id, status: sprints.status })
+        .from(sprints)
+        .where(eq(sprints.id, sprintId))
+        .limit(1)
+        .for("update");
+      if (!locked) throw new Error("Sprint not found.");
+      if (locked.status === "archived") throw new Error(ARCHIVED_ERROR);
+      if (locked.status === "published") {
+        throw new Error("Cannot clear the draw for a published sprint. Unpublish it first.");
+      }
+      const slotRows = await tx.select().from(slots).where(eq(slots.sprint_id, sprintId));
+      if (slotRows.some((slot) => !!slot.completed_at)) {
+        throw new Error("Cannot clear the draw while completed slots exist.");
+      }
+      await tx.delete(slots).where(eq(slots.sprint_id, sprintId));
+      await tx.delete(draw_drafts).where(eq(draw_drafts.sprint_id, sprintId));
+      await tx
+        .update(sprints)
+        .set({
+          draw_topic_accepted_at: null,
+          draw_date_accepted_at: null,
+          updated_at: now,
+        })
+        .where(eq(sprints.id, sprintId));
+      await tx.insert(audit_log).values({
+        actor: "owner",
+        action: "stage1.clear",
+        sprint_id: sprintId,
+        payload: { deletedSlots: slotRows.length } as never,
+        created_at: now,
+      });
+      return slotRows.length;
+    });
+    await revalidatePublic();
+    return { success: true, deletedSlots };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : "Could not clear the draw." };
   }
 }
 
@@ -360,30 +502,49 @@ export async function setRevealLeadDays(formData: FormData) {
 
 // ---- Sprint dates (ADR-007: date edits invalidate Stage 2 only) ----
 
-export async function generateSprintDates(formData: FormData): Promise<{ success: boolean; error?: string; count?: number }> {
+export async function generateSprintDates(formData: FormData): Promise<{
+  success: boolean;
+  error?: string;
+  count?: number;
+  requiresConfirmation?: boolean;
+  affectedCount?: number;
+}> {
   await requireAdmin();
   const sprintId = String(formData.get("sprintId") ?? "");
   const startDate = String(formData.get("startDate") ?? "").trim();
-  const endDate = String(formData.get("endDate") ?? "").trim();
+  const confirmClear = String(formData.get("confirmClearCompletion") ?? "") === "1";
   if (!db) return { success: false, error: "Database not configured." };
   const sprint = await loadSprint(sprintId);
   if (!sprint) return { success: false, error: "Sprint not found." };
   if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
-  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
-    return { success: false, error: "Enter valid start and end dates." };
-  }
-  if (endDate < startDate) {
-    return { success: false, error: "End date must be on or after the start date." };
-  }
 
   const [settings] = await db.select().from(site_settings).limit(1);
+  const timeZone = settings?.timezone ?? "Africa/Lagos";
   const activeDays = normalizeWeekdays(settings?.active_weekdays ?? "Mon,Tue,Wed,Thu,Fri");
+  const holidays = await loadHolidayDates();
+  if (!isValidSprintStartDate(startDate, timeZone, activeDays, holidays)) {
+    return { success: false, error: "Start date must be an active weekday today or later in the current year." };
+  }
+  const endDate = sprintWindowEnd(startDate, activeDays, holidays);
+
+  const slotRows = await db.select().from(slots).where(eq(slots.sprint_id, sprintId));
+  const completedCount = slotRows.filter((slot) => !!slot.completed_at).length;
+  const hasDatedSlots = slotRows.some((slot) => !!slot.presentation_date);
+  if (hasDatedSlots && completedCount > 0 && !confirmClear) {
+    return {
+      success: false,
+      requiresConfirmation: true,
+      affectedCount: completedCount,
+      error: `This will clear completion for ${completedCount} slot(s). Confirm to continue.`,
+    };
+  }
+
   if (activeDays.length === 0) return { success: false, error: "No active weekdays configured." };
 
   const dates: string[] = [];
   let cursor = startDate;
-  for (let i = 0; i < 366 && cursor <= endDate; i += 1) {
-    if (activeDays.includes(ALLOWED_WEEKDAYS[getWeekdayIndex(cursor)])) {
+  for (let i = 0; i < 500 && cursor <= endDate; i += 1) {
+    if (activeDays.includes(ALLOWED_WEEKDAYS[getWeekdayIndex(cursor)]) && !holidays.includes(cursor)) {
       dates.push(cursor);
     }
     cursor = addDays(cursor, 1);
@@ -402,8 +563,8 @@ export async function generateSprintDates(formData: FormData): Promise<{ success
       await tx
         .update(sprints)
         .set({
-          start_date: startDate,
-          end_date: endDate,
+          date_window_start: startDate,
+          date_window_end: endDate,
           draw_date_accepted_at: null,
           updated_at: now,
         })
@@ -411,11 +572,12 @@ export async function generateSprintDates(formData: FormData): Promise<{ success
       await tx
         .delete(draw_drafts)
         .where(and(eq(draw_drafts.sprint_id, sprintId), eq(draw_drafts.stage, "date")));
-      // Keep Stage 1 topic/presenter pairs; only clear their presentation dates.
-      await tx
-        .update(slots)
-        .set({ presentation_date: null, completed_at: null, updated_at: now })
-        .where(eq(slots.sprint_id, sprintId));
+      if (hasDatedSlots) {
+        await tx
+          .update(slots)
+          .set({ presentation_date: null, completed_at: null, updated_at: now })
+          .where(eq(slots.sprint_id, sprintId));
+      }
     });
     await writeAuditLog("sprint.dates.generate", sprintId, { startDate, endDate, count: dates.length });
     await revalidatePublic();
@@ -425,25 +587,70 @@ export async function generateSprintDates(formData: FormData): Promise<{ success
   }
 }
 
-export async function addSprintDate(formData: FormData): Promise<{ success: boolean; error?: string }> {
+export async function addSprintDate(formData: FormData): Promise<{
+  success: boolean;
+  error?: string;
+  requiresConfirmation?: boolean;
+  affectedCount?: number;
+}> {
   await requireAdmin();
   const sprintId = String(formData.get("sprintId") ?? "");
   const date = String(formData.get("date") ?? "").trim();
+  const confirmClear = String(formData.get("confirmClearCompletion") ?? "") === "1";
   if (!db) return { success: false, error: "Database not configured." };
   if (!isValidIsoDate(date)) return { success: false, error: "Enter a valid date." };
   const sprint = await loadSprint(sprintId);
   if (!sprint) return { success: false, error: "Sprint not found." };
   if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
+  if (!sprint.date_window_start || !sprint.date_window_end) {
+    return { success: false, error: "Set the sprint date window first." };
+  }
+  if (!isDateInWindow(date, sprint.date_window_start, sprint.date_window_end)) {
+    return { success: false, error: "Date must be inside the sprint's 30-weekday window." };
+  }
+  const [settings] = await db.select().from(site_settings).limit(1);
+  const activeDays = normalizeWeekdays(settings?.active_weekdays ?? "Mon,Tue,Wed,Thu,Fri");
+  const holidays = await loadHolidayDates();
+  if (!isActiveWeekday(date, activeDays) || isHoliday(date, holidays)) {
+    return { success: false, error: "Date must be an active weekday that is not a public holiday." };
+  }
+
+  const slotRows = await db.select().from(slots).where(eq(slots.sprint_id, sprintId));
+  const completedCount = slotRows.filter((slot) => !!slot.completed_at).length;
+  const hasDatedSlots = slotRows.some((slot) => !!slot.presentation_date);
+  if (hasDatedSlots && completedCount > 0 && !confirmClear) {
+    return {
+      success: false,
+      requiresConfirmation: true,
+      affectedCount: completedCount,
+      error: `This will clear completion for ${completedCount} slot(s). Confirm to continue.`,
+    };
+  }
 
   try {
-    const existing = await db.select().from(sprint_dates).where(eq(sprint_dates.sprint_id, sprintId));
-    if (existing.some((d) => d.date === date)) {
-      return { success: false, error: "That date is already on the list." };
-    }
-    const nextPosition = existing.reduce((max, d) => Math.max(max, d.position), 0) + 1;
     const now = nowIso();
     await db.transaction(async (tx) => {
-      await tx.insert(sprint_dates).values({ sprint_id: sprintId, date, position: nextPosition });
+      const existing = await tx
+        .select()
+        .from(sprint_dates)
+        .where(eq(sprint_dates.sprint_id, sprintId));
+      if (existing.some((d) => d.date === date)) {
+        throw new Error("That date is already on the list.");
+      }
+      const [inserted] = await tx
+        .insert(sprint_dates)
+        .values({ sprint_id: sprintId, date, position: existing.length + 1 })
+        .returning({ id: sprint_dates.id });
+      const ordered = [
+        ...existing.map((d) => ({ id: d.id, date: d.date })),
+        { id: inserted.id, date },
+      ].sort((a, b) => a.date.localeCompare(b.date));
+      for (let i = 0; i < ordered.length; i += 1) {
+        await tx
+          .update(sprint_dates)
+          .set({ position: i + 1 })
+          .where(eq(sprint_dates.id, ordered[i].id));
+      }
       await tx
         .update(sprints)
         .set({ draw_date_accepted_at: null, updated_at: now })
@@ -451,10 +658,12 @@ export async function addSprintDate(formData: FormData): Promise<{ success: bool
       await tx
         .delete(draw_drafts)
         .where(and(eq(draw_drafts.sprint_id, sprintId), eq(draw_drafts.stage, "date")));
-      await tx
-        .update(slots)
-        .set({ presentation_date: null, completed_at: null, updated_at: now })
-        .where(eq(slots.sprint_id, sprintId));
+      if (hasDatedSlots) {
+        await tx
+          .update(slots)
+          .set({ presentation_date: null, completed_at: null, updated_at: now })
+          .where(eq(slots.sprint_id, sprintId));
+      }
     });
     await writeAuditLog("sprint.dates.add", sprintId, { date });
     await revalidatePublic();
@@ -464,7 +673,15 @@ export async function addSprintDate(formData: FormData): Promise<{ success: bool
   }
 }
 
-export async function removeSprintDate(dateId: string): Promise<{ success: boolean; error?: string }> {
+export async function removeSprintDate(
+  dateId: string,
+  confirmClear = false,
+): Promise<{
+  success: boolean;
+  error?: string;
+  requiresConfirmation?: boolean;
+  affectedCount?: number;
+}> {
   await requireAdmin();
   if (!db) return { success: false, error: "Database not configured." };
   const [row] = await db.select().from(sprint_dates).where(eq(sprint_dates.id, dateId)).limit(1);
@@ -472,10 +689,33 @@ export async function removeSprintDate(dateId: string): Promise<{ success: boole
   const sprint = await loadSprint(row.sprint_id);
   if (!sprint) return { success: false, error: "Sprint not found." };
   if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
+
+  const slotRows = await db.select().from(slots).where(eq(slots.sprint_id, row.sprint_id));
+  const completedCount = slotRows.filter((slot) => !!slot.completed_at).length;
+  const hasDatedSlots = slotRows.some((slot) => !!slot.presentation_date);
+  if (hasDatedSlots && completedCount > 0 && !confirmClear) {
+    return {
+      success: false,
+      requiresConfirmation: true,
+      affectedCount: completedCount,
+      error: `This will clear completion for ${completedCount} slot(s). Confirm to continue.`,
+    };
+  }
   try {
     const now = nowIso();
     await db.transaction(async (tx) => {
       await tx.delete(sprint_dates).where(eq(sprint_dates.id, dateId));
+      const remaining = await tx
+        .select()
+        .from(sprint_dates)
+        .where(eq(sprint_dates.sprint_id, row.sprint_id));
+      remaining.sort((a, b) => a.date.localeCompare(b.date));
+      for (let i = 0; i < remaining.length; i += 1) {
+        await tx
+          .update(sprint_dates)
+          .set({ position: i + 1 })
+          .where(eq(sprint_dates.id, remaining[i].id));
+      }
       await tx
         .update(sprints)
         .set({ draw_date_accepted_at: null, updated_at: now })
@@ -483,10 +723,12 @@ export async function removeSprintDate(dateId: string): Promise<{ success: boole
       await tx
         .delete(draw_drafts)
         .where(and(eq(draw_drafts.sprint_id, row.sprint_id), eq(draw_drafts.stage, "date")));
-      await tx
-        .update(slots)
-        .set({ presentation_date: null, completed_at: null, updated_at: now })
-        .where(eq(slots.sprint_id, row.sprint_id));
+      if (hasDatedSlots) {
+        await tx
+          .update(slots)
+          .set({ presentation_date: null, completed_at: null, updated_at: now })
+          .where(eq(slots.sprint_id, row.sprint_id));
+      }
     });
     await writeAuditLog("sprint.dates.remove", row.sprint_id, { date: row.date });
     await revalidatePublic();
@@ -551,9 +793,38 @@ export async function acceptStage1Draw(
     return { success: false, error: "Stage 1 assignments must be balanced: 1–2 topics per presenter." };
   }
 
+  const presenterNames = Object.fromEntries(presenterRows.map((row) => [row.id, row.name]));
+  const feasibilityErrors = validateStage1BackToBackFeasibility(
+    assignments,
+    topicRows.length,
+    presenterNames,
+  );
+  if (feasibilityErrors.length > 0) {
+    return { success: false, error: feasibilityErrors.join(" ") };
+  }
+
   try {
     const now = nowIso();
     await db.transaction(async (tx) => {
+      // Lock the sprint row and re-read active topics inside the transaction
+      // so a concurrent topic removal cannot leave slots pointing at a
+      // soft-removed topic (removal takes the same sprint lock).
+      const [lockedSprint] = await tx
+        .select({ id: sprints.id, status: sprints.status })
+        .from(sprints)
+        .where(eq(sprints.id, sprintId))
+        .limit(1)
+        .for("update");
+      if (!lockedSprint) throw new Error("Sprint not found.");
+      if (lockedSprint.status === "archived") throw new Error(ARCHIVED_ERROR);
+      const activeTopics = await tx
+        .select({ id: topics.id })
+        .from(topics)
+        .where(and(eq(topics.sprint_id, sprintId), isNull(topics.removed_at)));
+      const activeIds = new Set(activeTopics.map((t) => t.id));
+      if (assignments.some((a) => !activeIds.has(a.topicId))) {
+        throw new Error("Topics changed since the draw. Rerun Stage 1 before accepting.");
+      }
       await tx
         .insert(draw_drafts)
         .values({ sprint_id: sprintId, stage: "topic", payload: assignments as never, updated_at: now })
@@ -572,11 +843,12 @@ export async function acceptStage1Draw(
       // show who presents what before any dates are assigned.
       await tx.delete(slots).where(eq(slots.sprint_id, sprintId));
       await tx.insert(slots).values(
-        assignments.map((a) => ({
+        assignments.map((a, index) => ({
           sprint_id: sprintId,
           topic_id: a.topicId,
           presenter_id: a.presenterId,
           presentation_date: null,
+          position: index + 1,
           created_at: now,
           updated_at: now,
         })),
@@ -595,7 +867,13 @@ export async function acceptStage1Draw(
 export async function acceptStage2Draw(
   sprintId: string,
   payload: unknown,
-): Promise<{ success: boolean; error?: string }> {
+  confirmClearCompletion = false,
+): Promise<{
+  success: boolean;
+  error?: string;
+  requiresConfirmation?: boolean;
+  affectedCount?: number;
+}> {
   await requireAdmin();
   if (!db) return { success: false, error: "Database not configured." };
   if (!Array.isArray(payload)) return { success: false, error: "Invalid Stage 2 payload." };
@@ -640,10 +918,38 @@ export async function acceptStage2Draw(
     stage1Pairs.push({ topicId: item.topicId, presenterId: item.presenterId });
   }
 
-  const errors = validateStage2(assignments, dateRows, stage1Pairs);
+  const [presenterRowsForValidation] = await Promise.all([
+    db.select().from(presenters),
+  ]);
+  const presenterNames = Object.fromEntries(
+    presenterRowsForValidation.map((row) => [row.id, row.name]),
+  );
+  const errors = validateStage2(assignments, dateRows, stage1Pairs, presenterNames);
   if (errors.length > 0) return { success: false, error: errors.join(" ") };
 
   const dateById = new Map(dateRows.map((d) => [d.id, d.date]));
+  const existingSlots = await db.select().from(slots).where(eq(slots.sprint_id, sprintId));
+  const existingByKey = new Map(
+    existingSlots.map((slot) => [`${slot.topic_id}:${slot.presenter_id}`, slot]),
+  );
+
+  let changedCompleted = 0;
+  for (const assignment of assignments) {
+    const existing = existingByKey.get(`${assignment.topicId}:${assignment.presenterId}`);
+    const nextDate = dateById.get(assignment.dateId) ?? null;
+    if (existing?.presentation_date && existing.presentation_date !== nextDate && existing.completed_at) {
+      changedCompleted += 1;
+    }
+  }
+  if (changedCompleted > 0 && !confirmClearCompletion) {
+    return {
+      success: false,
+      requiresConfirmation: true,
+      affectedCount: changedCompleted,
+      error: `This will clear completion for ${changedCompleted} slot(s). Confirm to continue.`,
+    };
+  }
+
   try {
     const now = nowIso();
     await db.transaction(async (tx) => {
@@ -654,17 +960,50 @@ export async function acceptStage2Draw(
           target: [draw_drafts.sprint_id, draw_drafts.stage],
           set: { payload: assignments as never, updated_at: now },
         });
-      await tx.delete(slots).where(eq(slots.sprint_id, sprintId));
-      await tx.insert(slots).values(
-        assignments.map((a) => ({
-          sprint_id: sprintId,
-          topic_id: a.topicId,
-          presenter_id: a.presenterId,
-          presentation_date: dateById.get(a.dateId) ?? null,
-          created_at: now,
-          updated_at: now,
-        })),
+
+      const allowedKeys = new Set(assignments.map((a) => `${a.topicId}:${a.presenterId}`));
+      const extraSlots = existingSlots.filter(
+        (slot) => !allowedKeys.has(`${slot.topic_id}:${slot.presenter_id}`),
       );
+      if (extraSlots.some((slot) => !!slot.completed_at)) {
+        throw new Error("Cannot accept Stage 2 while extra completed slots exist.");
+      }
+      for (const slot of extraSlots) {
+        await tx.delete(slots).where(eq(slots.id, slot.id));
+      }
+
+      for (let index = 0; index < assignments.length; index += 1) {
+        const assignment = assignments[index];
+        const existing = existingByKey.get(`${assignment.topicId}:${assignment.presenterId}`);
+        const nextDate = dateById.get(assignment.dateId) ?? null;
+        if (existing) {
+          const keepCompleted =
+            !existing.presentation_date ||
+            existing.presentation_date === nextDate ||
+            !existing.completed_at;
+          await tx
+            .update(slots)
+            .set({
+              presentation_date: nextDate,
+              position: index + 1,
+              completed_at: keepCompleted ? existing.completed_at : null,
+              updated_at: now,
+            })
+            .where(eq(slots.id, existing.id));
+        } else {
+          await tx.insert(slots).values({
+            sprint_id: sprintId,
+            topic_id: assignment.topicId,
+            presenter_id: assignment.presenterId,
+            presentation_date: nextDate,
+            position: index + 1,
+            completed_at: null,
+            created_at: now,
+            updated_at: now,
+          });
+        }
+      }
+
       await tx
         .update(sprints)
         .set({ draw_date_accepted_at: now, updated_at: now })
@@ -678,12 +1017,242 @@ export async function acceptStage2Draw(
   }
 }
 
+export async function acceptStage2Undated(
+  sprintId: string,
+): Promise<{ success: boolean; error?: string }> {
+  await requireAdmin();
+  if (!db) return { success: false, error: "Database not configured." };
+  const sprint = await loadSprint(sprintId);
+  if (!sprint) return { success: false, error: "Sprint not found." };
+  if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
+  if (!sprint.draw_topic_accepted_at) {
+    return { success: false, error: "Accept Stage 1 before running Stage 2." };
+  }
+
+  const [draftRows, dateRows, presenterRows] = await Promise.all([
+    db.select().from(draw_drafts).where(eq(draw_drafts.sprint_id, sprintId)),
+    db.select().from(sprint_dates).where(eq(sprint_dates.sprint_id, sprintId)),
+    db.select().from(presenters).where(isNull(presenters.removed_at)),
+  ]);
+  if (dateRows.length > 0) {
+    return {
+      success: false,
+      error: "Dates already exist for this sprint; use the dated Stage 2 draw.",
+    };
+  }
+  const topicDraft = draftRows.find((d) => d.stage === "topic");
+  const rawPairs = topicDraft?.payload;
+  if (!Array.isArray(rawPairs) || rawPairs.length === 0) {
+    return { success: false, error: "Accepted Stage 1 assignments were not found." };
+  }
+  const stage1Pairs: Array<{ topicId: string; presenterId: string }> = [];
+  for (const item of rawPairs) {
+    if (!isRecord(item) || typeof item.topicId !== "string" || typeof item.presenterId !== "string") {
+      return { success: false, error: "Accepted Stage 1 assignments are malformed." };
+    }
+    stage1Pairs.push({ topicId: item.topicId, presenterId: item.presenterId });
+  }
+  const presenterNames = Object.fromEntries(presenterRows.map((row) => [row.id, row.name]));
+  const arranged = arrangeStage2Sequence(stage1Pairs, presenterNames);
+  if (arranged.error) return { success: false, error: arranged.error };
+
+  try {
+    const now = nowIso();
+    await db.transaction(async (tx) => {
+      const [lockedSprint] = await tx
+        .select({ id: sprints.id, status: sprints.status })
+        .from(sprints)
+        .where(eq(sprints.id, sprintId))
+        .limit(1)
+        .for("update");
+      if (!lockedSprint) throw new Error("Sprint not found.");
+      if (lockedSprint.status === "archived") throw new Error(ARCHIVED_ERROR);
+
+      const existingSlots = await tx.select().from(slots).where(eq(slots.sprint_id, sprintId));
+      const existingByKey = new Map(
+        existingSlots.map((slot) => [`${slot.topic_id}:${slot.presenter_id}`, slot]),
+      );
+      const allowedKeys = new Set(
+        arranged.sequence.map((pair) => `${pair.topicId}:${pair.presenterId}`),
+      );
+      const extraSlots = existingSlots.filter(
+        (slot) => !allowedKeys.has(`${slot.topic_id}:${slot.presenter_id}`),
+      );
+      if (extraSlots.some((slot) => !!slot.completed_at)) {
+        throw new Error("Cannot accept Stage 2 while extra completed slots exist.");
+      }
+      for (const slot of extraSlots) {
+        await tx.delete(slots).where(eq(slots.id, slot.id));
+      }
+
+      for (let index = 0; index < arranged.sequence.length; index += 1) {
+        const pair = arranged.sequence[index];
+        const existing = existingByKey.get(`${pair.topicId}:${pair.presenterId}`);
+        if (existing) {
+          await tx
+            .update(slots)
+            .set({ position: index + 1, presentation_date: null, updated_at: now })
+            .where(eq(slots.id, existing.id));
+        } else {
+          await tx.insert(slots).values({
+            sprint_id: sprintId,
+            topic_id: pair.topicId,
+            presenter_id: pair.presenterId,
+            presentation_date: null,
+            position: index + 1,
+            completed_at: null,
+            created_at: now,
+            updated_at: now,
+          });
+        }
+      }
+      await tx
+        .delete(draw_drafts)
+        .where(and(eq(draw_drafts.sprint_id, sprintId), eq(draw_drafts.stage, "date")));
+      await tx
+        .update(sprints)
+        .set({ draw_date_accepted_at: now, updated_at: now })
+        .where(eq(sprints.id, sprintId));
+    });
+    await writeAuditLog("stage2.accept_undated", sprintId, { count: arranged.sequence.length });
+    await revalidatePublic();
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : "Stage 2 undated accept failed." };
+  }
+}
+
+/** Attach the ordered sprint_dates list to existing undated slots in one transaction. */
+export async function attachDatesToSlots(
+  sprintId: string,
+  confirmed = false,
+): Promise<{
+  success: boolean;
+  error?: string;
+  requiresConfirmation?: boolean;
+  affectedCount?: number;
+}> {
+  await requireAdmin();
+  if (!db) return { success: false, error: "Database not configured." };
+  const sprint = await loadSprint(sprintId);
+  if (!sprint) return { success: false, error: "Sprint not found." };
+  if (sprint.status === "archived") return { success: false, error: ARCHIVED_ERROR };
+
+  const [slotRows, dateRows, presenterRows] = await Promise.all([
+    db.select().from(slots).where(eq(slots.sprint_id, sprintId)),
+    db.select().from(sprint_dates).where(eq(sprint_dates.sprint_id, sprintId)),
+    db.select().from(presenters).where(isNull(presenters.removed_at)),
+  ]);
+  if (slotRows.length === 0) {
+    return { success: false, error: "No slots exist to attach dates to." };
+  }
+  if (slotRows.some((slot) => !!slot.presentation_date)) {
+    return {
+      success: false,
+      error: "Some slots already have dates; use the dated Stage 2 draw to change them.",
+    };
+  }
+  const orderedSlots = [...slotRows].sort(
+    (a, b) =>
+      (a.position ?? 0) - (b.position ?? 0) ||
+      (a.created_at ?? "").localeCompare(b.created_at ?? "") ||
+      a.id.localeCompare(b.id),
+  );
+  const orderedDates = [...dateRows].sort(
+    (a, b) => a.position - b.position || a.date.localeCompare(b.date),
+  );
+  const presenterNames = Object.fromEntries(presenterRows.map((row) => [row.id, row.name]));
+  const plan = planDateAttachment(
+    orderedSlots.map((slot) => ({
+      id: slot.id,
+      topicId: slot.topic_id,
+      presenterId: slot.presenter_id,
+    })),
+    orderedDates.map((row) => ({ id: row.id, date: row.date })),
+    presenterNames,
+  );
+  if (plan.error) return { success: false, error: plan.error };
+  if (!confirmed) {
+    return {
+      success: false,
+      requiresConfirmation: true,
+      affectedCount: plan.attachments.length,
+      error: `Attach ${plan.attachments.length} dates to ${orderedSlots.length} existing slots in their current order? Nothing changes until you confirm.`,
+    };
+  }
+
+  try {
+    const now = nowIso();
+    await db.transaction(async (tx) => {
+      const [lockedSprint] = await tx
+        .select({ id: sprints.id, status: sprints.status })
+        .from(sprints)
+        .where(eq(sprints.id, sprintId))
+        .limit(1)
+        .for("update");
+      if (!lockedSprint) throw new Error("Sprint not found.");
+      if (lockedSprint.status === "archived") throw new Error(ARCHIVED_ERROR);
+
+      const txSlots = await tx.select().from(slots).where(eq(slots.sprint_id, sprintId));
+      const txDates = await tx.select().from(sprint_dates).where(eq(sprint_dates.sprint_id, sprintId));
+      if (txSlots.some((slot) => !!slot.presentation_date)) {
+        throw new Error("Some slots already have dates; nothing changed.");
+      }
+      const txOrderedSlots = [...txSlots].sort(
+        (a, b) =>
+          (a.position ?? 0) - (b.position ?? 0) ||
+          (a.created_at ?? "").localeCompare(b.created_at ?? "") ||
+          a.id.localeCompare(b.id),
+      );
+      const txOrderedDates = [...txDates].sort(
+        (a, b) => a.position - b.position || a.date.localeCompare(b.date),
+      );
+      const txPlan = planDateAttachment(
+        txOrderedSlots.map((slot) => ({
+          id: slot.id,
+          topicId: slot.topic_id,
+          presenterId: slot.presenter_id,
+        })),
+        txOrderedDates.map((row) => ({ id: row.id, date: row.date })),
+        presenterNames,
+      );
+      if (txPlan.error) throw new Error(txPlan.error);
+      for (const attachment of txPlan.attachments) {
+        await tx
+          .update(slots)
+          .set({ presentation_date: attachment.date, updated_at: now })
+          .where(eq(slots.id, attachment.slotId));
+      }
+      await tx
+        .delete(draw_drafts)
+        .where(and(eq(draw_drafts.sprint_id, sprintId), eq(draw_drafts.stage, "date")));
+      await tx
+        .update(sprints)
+        .set({ draw_date_accepted_at: now, updated_at: now })
+        .where(eq(sprints.id, sprintId));
+    });
+    await writeAuditLog("sprint.dates.attach", sprintId, {
+      count: plan.attachments.length,
+    });
+    await revalidatePublic();
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : "Could not attach dates." };
+  }
+}
+
 export async function overrideStage2Draw(
   sprintId: string,
   override:
     | { kind: "swapTopics"; slotAId: string; slotBId: string }
     | { kind: "movePairToDate"; slotId: string; targetDateId: string },
-): Promise<{ success: boolean; error?: string }> {
+  confirmClearCompletion = false,
+): Promise<{
+  success: boolean;
+  error?: string;
+  requiresConfirmation?: boolean;
+  affectedCount?: number;
+}> {
   await requireAdmin();
   if (!db) return { success: false, error: "Database not configured." };
   const sprint = await loadSprint(sprintId);
@@ -705,7 +1274,27 @@ export async function overrideStage2Draw(
     topicId: s.topic_id,
     presenterId: s.presenter_id,
     dateId: s.presentation_date ? (dateByValue.get(s.presentation_date) ?? "") : "",
+    completedAt: s.completed_at,
   }));
+
+  let changedCompleted = 0;
+  if (override.kind === "swapTopics") {
+    const a = working.find((w) => w.id === override.slotAId);
+    const b = working.find((w) => w.id === override.slotBId);
+    if (a?.completedAt) changedCompleted += 1;
+    if (b?.completedAt) changedCompleted += 1;
+  } else if (override.kind === "movePairToDate") {
+    const moving = working.find((w) => w.id === override.slotId);
+    if (moving?.completedAt) changedCompleted += 1;
+  }
+  if (changedCompleted > 0 && !confirmClearCompletion) {
+    return {
+      success: false,
+      requiresConfirmation: true,
+      affectedCount: changedCompleted,
+      error: `This will clear completion for ${changedCompleted} slot(s). Confirm to continue.`,
+    };
+  }
   if (working.length === 0 || working.some((w) => !w.dateId)) {
     return { success: false, error: "Every slot must have a date before overriding." };
   }
@@ -745,7 +1334,10 @@ export async function overrideStage2Draw(
     presenterId: w.presenterId,
     dateId: w.dateId,
   }));
-  const errors = validateStage2(dateAssignments, dateRows, pairs);
+  const presenterNamesForValidation = Object.fromEntries(
+    presenterRows.map((row) => [row.id, row.name]),
+  );
+  const errors = validateStage2(dateAssignments, dateRows, pairs, presenterNamesForValidation);
   const presentersPerDate = new Map<string, Set<string>>();
   for (const a of dateAssignments) {
     const set = presentersPerDate.get(a.dateId) ?? new Set<string>();
@@ -769,7 +1361,7 @@ export async function overrideStage2Draw(
               topic_id: row.topicId,
               presenter_id: row.presenterId,
               presentation_date: dateById.get(row.dateId) ?? null,
-              completed_at: null,
+              completed_at: confirmClearCompletion ? null : row.completedAt,
               updated_at: now,
             })
             .where(eq(slots.id, row.id));

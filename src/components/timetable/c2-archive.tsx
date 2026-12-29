@@ -56,10 +56,10 @@ export function C2ArchiveExperience({
             <ol aria-label={C2_COPY.archive.tableLabel} className="c2-archive-list">
               {sprints.map((sprint, index) => {
                 const done = getCompletedCount(sprint);
-                const range = formatSprintRange(
-                  sprint.startDate,
-                  sprint.endDate,
-                );
+                const range =
+                  sprint.startDate && sprint.endDate
+                    ? formatSprintRange(sprint.startDate, sprint.endDate)
+                    : C2_COPY.home.tbaDateLabel;
                 const presented = C2_COPY.archive.presentedValue(
                   done,
                   sprint.slotCount,
@@ -69,6 +69,7 @@ export function C2ArchiveExperience({
                     key={sprint.id}
                     className="c2-archive-item"
                     data-c2-reveal
+          suppressHydrationWarning
                   >
                     <Link
                       href={`/archive/${sprint.id}`}
@@ -106,6 +107,7 @@ export function C2ArchiveExperience({
             aria-label={C2_COPY.archive.emptyTitle}
             className="c2-archive-empty"
             data-c2-reveal
+          suppressHydrationWarning
           >
             <p className="c2-kicker">{C2_COPY.archive.emptyKicker}</p>
             <h2 className="c2-section-title">
@@ -162,7 +164,9 @@ export function C2ArchiveDetail({
                 {sprint.name}
               </h1>
               <p className="c2-hero-range">
-                {formatSprintRange(sprint.startDate, sprint.endDate)}
+                {sprint.startDate && sprint.endDate
+                  ? formatSprintRange(sprint.startDate, sprint.endDate)
+                  : C2_COPY.home.tbaDateLabel}
               </p>
             </div>
             <div className="c2-detail-aside">

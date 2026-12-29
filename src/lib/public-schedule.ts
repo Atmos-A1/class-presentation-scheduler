@@ -1,11 +1,12 @@
 // Server-side builder: turns DB rows into the public PublicSchedule view model.
 import { db } from "@/db";
 import { site_settings, sprint_dates, sprints, slots, topics, presenters } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import {
   REVEAL_DAYS_BEFORE_END,
   selectSchedule,
   getTodayInTimeZone,
+  dateRangesFromRows,
 } from "@/lib/schedule";
 import type { PublicSchedule, Sprint, Slot, Topic, Presenter } from "@/types/schedule";
 
@@ -32,19 +33,31 @@ export async function buildPublicSchedule(): Promise<PublicSchedule> {
     db.select({ sprint_id: sprint_dates.sprint_id, date: sprint_dates.date }).from(sprint_dates),
   ]);
   const visible = sprintRows.filter((s) => !s.removed_at && (s.status === "published" || s.status === "archived"));
-  const dateRanges = new Map<string, { start: string; end: string }>();
-  for (const row of dateRows) {
-    const current = dateRanges.get(row.sprint_id);
-    if (!current) dateRanges.set(row.sprint_id, { start: row.date, end: row.date });
-    else {
-      if (row.date < current.start) current.start = row.date;
-      if (row.date > current.end) current.end = row.date;
-    }
+  const dateRanges = dateRangesFromRows(dateRows);
+
+  // Batch-load slots, topics, and presenters for all visible sprints once.
+  const visibleIds = visible.map((s) => s.id);
+  const allSlotRows = visibleIds.length
+    ? await db.select().from(slots).where(inArray(slots.sprint_id, visibleIds))
+    : [];
+  const slotRowsBySprint = new Map<string, (typeof allSlotRows)>();
+  for (const sl of allSlotRows) {
+    const list = slotRowsBySprint.get(sl.sprint_id) ?? [];
+    list.push(sl);
+    slotRowsBySprint.set(sl.sprint_id, list);
   }
+  const topicIds = [...new Set(allSlotRows.map((sl) => sl.topic_id))];
+  const presenterIds = [...new Set(allSlotRows.map((sl) => sl.presenter_id))];
+  const [topicRows, presenterRows] = await Promise.all([
+    topicIds.length ? db.select().from(topics).where(inArray(topics.id, topicIds)) : Promise.resolve([]),
+    presenterIds.length ? db.select().from(presenters).where(inArray(presenters.id, presenterIds)) : Promise.resolve([]),
+  ]);
+  const topicById = new Map(topicRows.map((t) => [t.id, t]));
+  const presenterById = new Map(presenterRows.map((p) => [p.id, p]));
 
   const sprintsOut: Sprint[] = [];
   for (const s of visible) {
-    const slotRows = await db.select().from(slots).where(eq(slots.sprint_id, s.id));
+    const slotRows = slotRowsBySprint.get(s.id) ?? [];
     const slotList: Slot[] = [];
     for (const sl of slotRows) {
       let topic: Topic;
@@ -58,8 +71,8 @@ export async function buildPublicSchedule(): Promise<PublicSchedule> {
         };
         presenter = { id: sl.presenter_id, name: sl.presenter_name_snapshot };
       } else {
-        const [t] = await db.select().from(topics).where(eq(topics.id, sl.topic_id));
-        const [p] = await db.select().from(presenters).where(eq(presenters.id, sl.presenter_id));
+        const t = topicById.get(sl.topic_id);
+        const p = presenterById.get(sl.presenter_id);
         topic = {
           id: t?.id ?? sl.topic_id,
           title: t?.title ?? "Untitled",

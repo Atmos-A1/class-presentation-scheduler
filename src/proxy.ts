@@ -30,6 +30,15 @@ export async function proxy(request: NextRequest) {
   }
 
   const response = NextResponse.next();
+  // Only mint a fresh token when the current one is past half its TTL, so we
+  // do not churn cookies on every admin navigation.
+  const parts = token.split(".");
+  const expiresAt = parts.length === 3 ? Number(parts[1]) : 0;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const halfTtl = Math.floor(SESSION_TTL_SECONDS / 2);
+  if (!expiresAt || expiresAt - nowSeconds > halfTtl) {
+    return response;
+  }
   const refreshed = await createSessionToken(secret);
   response.cookies.set(SESSION_COOKIE, refreshed, {
     httpOnly: true,

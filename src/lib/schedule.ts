@@ -7,6 +7,22 @@ import type {
 
 export const REVEAL_DAYS_BEFORE_END = 3;
 
+/** Builds a per-sprint min/max date range map from sprint_dates rows. */
+export function dateRangesFromRows(
+  rows: Array<{ sprint_id: string; date: string }>,
+): Map<string, { start: string; end: string }> {
+  const ranges = new Map<string, { start: string; end: string }>();
+  for (const row of rows) {
+    const current = ranges.get(row.sprint_id);
+    if (!current) ranges.set(row.sprint_id, { start: row.date, end: row.date });
+    else {
+      if (row.date < current.start) current.start = row.date;
+      if (row.date > current.end) current.end = row.date;
+    }
+  }
+  return ranges;
+}
+
 const MS_PER_DAY = 86_400_000;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

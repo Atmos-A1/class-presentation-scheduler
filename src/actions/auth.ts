@@ -77,7 +77,8 @@ async function checkRateLimit(key: string): Promise<{
     const attempts = row?.attempts ?? 0;
     return { allowed: attempts < MAX_ATTEMPTS, resetAt: new Date(endMs) };
   } catch {
-    return { allowed: true, resetAt: new Date(endMs) };
+    // Fail closed: a DB error must not disable the brute-force guard.
+    return { allowed: false, resetAt: new Date(endMs) };
   }
 }
 

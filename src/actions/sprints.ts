@@ -31,7 +31,7 @@ import {
 } from "@/lib/m3-rules";
 import { PUBLIC_SCHEDULE_TAG } from "@/lib/public-schedule";
 import { requireAdmin } from "@/lib/require-admin";
-import { addDays, getWeekdayIndex, isActiveWeekday, isDateInWindow, isHoliday, isValidSprintStartDate, sprintWindowEnd } from "@/lib/schedule";
+import { addDays, dateRangesFromRows, getWeekdayIndex, isActiveWeekday, isDateInWindow, isHoliday, isValidSprintStartDate, sprintWindowEnd } from "@/lib/schedule";
 import { ALLOWED_WEEKDAYS, normalizeWeekdays } from "@/lib/settings";
 
 const nowIso = () => new Date().toISOString();
@@ -73,22 +73,6 @@ async function loadHolidayDates(): Promise<string[]> {
 
 
 // ---- Reads ----
-
-function dateRangesFromRows(
-  rows: Array<{ sprint_id: string; date: string }>,
-): Map<string, { start: string; end: string }> {
-  const ranges = new Map<string, { start: string; end: string }>();
-  for (const row of rows) {
-    const current = ranges.get(row.sprint_id);
-    if (!current) {
-      ranges.set(row.sprint_id, { start: row.date, end: row.date });
-    } else {
-      if (row.date < current.start) current.start = row.date;
-      if (row.date > current.end) current.end = row.date;
-    }
-  }
-  return ranges;
-}
 
 export async function listSprints(): Promise<Array<{
   id: string; name: string; status: string; topic_target: number | null;
@@ -442,6 +426,9 @@ export async function restoreSprint(sprintId: string) {
   if (!db) return { success: false, error: "Database not configured." };
   const sprint = await loadSprint(sprintId);
   if (!sprint) return { success: false, error: "Sprint not found." };
+  if (sprint.status === "archived") {
+    return { success: false, error: "Archived sprints cannot be restored this way." };
+  }
   try {
     await db
       .update(sprints)
@@ -1446,29 +1433,39 @@ export async function publishSprintAction(sprintId: string): Promise<{ success: 
   if (sprint.removed_at) return { success: false, error: "Restore the sprint before publishing." };
   if (sprint.status !== "draft") return { success: false, error: "Only draft sprints can be published." };
 
-  const [slotRows, topicRows] = await Promise.all([
-    db.select().from(slots).where(eq(slots.sprint_id, sprintId)),
-    db
-      .select()
-      .from(topics)
-      .where(and(eq(topics.sprint_id, sprintId), isNull(topics.removed_at))),
-  ]);
-  const gate = checkPublishGate({
-    stage1Accepted: Boolean(sprint.draw_topic_accepted_at),
-    slotCount: slotRows.length,
-    topicCount: topicRows.length,
-    topicTarget: sprint.topic_target,
-  });
-  if (!gate.canPublish) {
-    return { success: false, error: gate.reasons.join("; ") };
-  }
   try {
     const now = nowIso();
-    await db
-      .update(sprints)
-      .set({ status: "published", published_at: now, updated_at: now })
-      .where(eq(sprints.id, sprintId));
-    await writeAuditLog("sprint.publish", sprintId, { name: sprint.name });
+    const gateResult = await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(sprints)
+        .where(eq(sprints.id, sprintId))
+        .limit(1)
+        .for("update");
+      if (!locked) throw new Error("Sprint not found.");
+      if (locked.removed_at) throw new Error("Restore the sprint before publishing.");
+      if (locked.status !== "draft") throw new Error("Only draft sprints can be published.");
+      const [slotRows, topicRows] = await Promise.all([
+        tx.select().from(slots).where(eq(slots.sprint_id, sprintId)),
+        tx
+          .select()
+          .from(topics)
+          .where(and(eq(topics.sprint_id, sprintId), isNull(topics.removed_at))),
+      ]);
+      const gate = checkPublishGate({
+        stage1Accepted: Boolean(locked.draw_topic_accepted_at),
+        slotCount: slotRows.length,
+        topicCount: topicRows.length,
+        topicTarget: locked.topic_target,
+      });
+      if (!gate.canPublish) throw new Error(gate.reasons.join("; "));
+      await tx
+        .update(sprints)
+        .set({ status: "published", published_at: now, updated_at: now })
+        .where(eq(sprints.id, sprintId));
+      return locked.name;
+    });
+    await writeAuditLog("sprint.publish", sprintId, { name: gateResult });
     await revalidatePublic();
     return { success: true };
   } catch (e) {
@@ -1544,6 +1541,21 @@ export async function archiveSprintAction(sprintId: string): Promise<{ success: 
   try {
     const now = nowIso();
     await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(sprints)
+        .where(eq(sprints.id, sprintId))
+        .limit(1)
+        .for("update");
+      if (!locked) throw new Error("Sprint not found.");
+      if (locked.status !== "published") throw new Error("Only published sprints can be archived.");
+      const txSlots = await tx.select().from(slots).where(eq(slots.sprint_id, sprintId));
+      if (txSlots.some((s) => !s.presentation_date)) {
+        throw new Error("Assign every slot to a date (accept Stage 2) before archiving.");
+      }
+      if (!isReadyToArchive(txSlots)) {
+        throw new Error("All slots must be completed before archiving.");
+      }
       for (const snap of snapshots) {
         await tx
           .update(slots)

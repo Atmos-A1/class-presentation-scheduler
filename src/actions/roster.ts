@@ -57,37 +57,42 @@ export async function removePresenter(
 ): Promise<{ success: boolean; error?: string }> {
   await requireAdmin();
   if (!db) return { success: false, error: "Database not configured." };
-  const [presenter] = await db
-    .select()
-    .from(presenters)
-    .where(eq(presenters.id, presenterId))
-    .limit(1);
-  if (!presenter) return { success: false, error: "Presenter not found." };
-
-  const [assignedSlots, sprintRows] = await Promise.all([
-    db.select().from(slots).where(eq(slots.presenter_id, presenterId)),
-    db.select().from(sprints),
-  ]);
-  const guard = canRemovePresenter({
-    presenterId,
-    slots: assignedSlots.map((s) => ({ sprint_id: s.sprint_id, presenter_id: s.presenter_id })),
-    sprints: sprintRows.map((s) => ({
-      id: s.id,
-      status: s.status,
-      draw_topic_accepted_at: s.draw_topic_accepted_at,
-      draw_date_accepted_at: s.draw_date_accepted_at,
-    })),
-  });
-  if (!guard.allowed) {
-    return { success: false, error: guard.reason ?? "Cannot remove presenter." };
-  }
-
   try {
-    await db
-      .update(presenters)
-      .set({ removed_at: new Date().toISOString() })
-      .where(eq(presenters.id, presenterId));
-    await writeAuditLog("presenter.remove", null, { presenterId, name: presenter.name });
+    const result = await db.transaction(async (tx) => {
+      const [presenter] = await tx
+        .select()
+        .from(presenters)
+        .where(eq(presenters.id, presenterId))
+        .limit(1);
+      if (!presenter) return { error: "Presenter not found." as const };
+
+      const [assignedSlots, sprintRows] = await Promise.all([
+        tx.select().from(slots).where(eq(slots.presenter_id, presenterId)),
+        tx.select().from(sprints),
+      ]);
+      const guard = canRemovePresenter({
+        presenterId,
+        slots: assignedSlots.map((s) => ({ sprint_id: s.sprint_id, presenter_id: s.presenter_id })),
+        sprints: sprintRows.map((s) => ({
+          id: s.id,
+          status: s.status,
+          draw_topic_accepted_at: s.draw_topic_accepted_at,
+          draw_date_accepted_at: s.draw_date_accepted_at,
+        })),
+      });
+      if (!guard.allowed) {
+        return { error: (guard.reason ?? "Cannot remove presenter.") as string };
+      }
+
+      const now = new Date().toISOString();
+      await tx
+        .update(presenters)
+        .set({ removed_at: now })
+        .where(eq(presenters.id, presenterId));
+      return { presenter, now };
+    });
+    if ("error" in result) return { success: false, error: result.error };
+    await writeAuditLog("presenter.remove", null, { presenterId, name: result.presenter.name });
     updateTag(PUBLIC_SCHEDULE_TAG);
     return { success: true };
   } catch (e) {

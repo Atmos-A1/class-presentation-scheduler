@@ -24,18 +24,15 @@ export async function listPublicHolidays(): Promise<
 > {
   await requireAdmin();
   if (!db) return [];
-  try {
-    return await db
-      .select({
-        id: public_holidays.id,
-        date: public_holidays.date,
-        name: public_holidays.name,
-      })
-      .from(public_holidays)
-      .orderBy(asc(public_holidays.date));
-  } catch {
-    return [];
-  }
+  if (!db) return [];
+  return await db
+    .select({
+      id: public_holidays.id,
+      date: public_holidays.date,
+      name: public_holidays.name,
+    })
+    .from(public_holidays)
+    .orderBy(asc(public_holidays.date));
 }
 
 export async function addPublicHoliday(

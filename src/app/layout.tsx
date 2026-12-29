@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Anton, Archivo, IBM_Plex_Mono } from "next/font/google";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
@@ -32,6 +32,13 @@ const plexMono = IBM_Plex_Mono({
 });
 
 const bootScript = `(function(){try{var k="c2-theme";var s=localStorage.getItem(k);var t=(s==="dark"||s==="light")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;if(!window.matchMedia||!window.matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.classList.add("c2-reveal-ready");}}catch(e){document.documentElement.dataset.theme="light";}})();`;
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f2f1ec" },
+    { media: "(prefers-color-scheme: dark)", color: "#0d1014" },
+  ],
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   const schedule = await buildPublicSchedule();

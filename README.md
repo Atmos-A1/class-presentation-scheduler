@@ -4,9 +4,10 @@ A public, phone-first schedule that answers one question for a class: **who pres
 which topic, and when?** Students open the site, see the next presentation and the
 full sprint timetable, then check the archive for past sprints.
 
-This repository currently contains **Milestone 1**: a polished, read-only public
-prototype built with fictional demo data. Everything on screen — course title,
-presenters, topics, dates — is sample content marked as a demo preview.
+This repository is at **Milestone 5**: a Supabase/Postgres-backed app with a
+public read-only schedule and a private owner admin (auth, roster, sprints,
+topics, two-stage draws, publish/archive/reopen lifecycle). Production starts
+empty (ADR-009); demo fixtures live only in tests.
 
 ## Design — Timetable grid (locked)
 
@@ -212,9 +213,9 @@ runs/                          milestone evidence and verdicts
 
 ## Milestones
 
-1. **M1 (this repo state)** — public visual prototype with demo data.
-2. **M2+** — Supabase/Postgres + Drizzle schema, owner auth, admin sprint/roster
-   management, DeepSeek topic bank, draw preview/accept, publish, manual completion,
-   auto-archive, removal flows, and live settings (course title, timezone).
+1. **M1** — public visual prototype with demo data (retired).
+2. **M2–M5 (this repo state)** — Supabase/Postgres + Drizzle schema, owner auth,
+   admin sprint/roster management, DeepSeek topic bank, draw preview/accept, publish,
+   manual completion, archive/reopen, removal flows, and live settings.
 
 See `PLAN.md` for the M1 plan and `runs/` for verification evidence.

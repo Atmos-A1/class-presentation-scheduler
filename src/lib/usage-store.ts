@@ -1,6 +1,6 @@
 // Server-only usage persistence. Kept out of the "use server" actions module
 // so the public recorder is reachable only via the /api/usage beacon route.
-import { eq, lt, sql } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usage_daily, usage_events } from "@/db/schema";
 import {
@@ -79,6 +79,7 @@ export async function loadUsageRows(): Promise<
   Array<{ kind: string; path: string; label: string; durationMs: number | null }>
 > {
   if (!db) return [];
+  const cutoff = rawCutoff(new Date());
   return db
     .select({
       kind: usage_events.kind,
@@ -86,14 +87,17 @@ export async function loadUsageRows(): Promise<
       label: usage_events.label,
       durationMs: usage_events.duration_ms,
     })
-    .from(usage_events);
+    .from(usage_events)
+    .where(gte(usage_events.created_at, cutoff))
+    .limit(5000);
 }
 
 export async function loadDailyPageViews(): Promise<number> {
   if (!db) return 0;
+  const cutoff = dailyCutoff(new Date());
   const daily = await db
     .select({ event_count: usage_daily.event_count })
     .from(usage_daily)
-    .where(eq(usage_daily.kind, "page_view"));
+    .where(and(eq(usage_daily.kind, "page_view"), gte(usage_daily.day, cutoff)));
   return daily.reduce((sum, row) => sum + row.event_count, 0);
 }

@@ -64,20 +64,38 @@ function shuffle<T>(items: T[]): T[] {
   return copy;
 }
 
-async function deepseek(prompt: string): Promise<string> {
+// ---- Generate Topics (ADR-013: draft -> review -> save) ----
+
+async function deepseekGeneration(
+  systemPrompt: string | undefined,
+  userPrompt: string,
+  options: { temperature?: number; maxTokens?: number; json?: boolean } = {},
+): Promise<string> {
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured.");
+  const messages = systemPrompt
+    ? [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ]
+    : [{ role: "user", content: userPrompt }];
+  const isTopicGen = Boolean(systemPrompt);
+  const body: Record<string, unknown> = {
+    model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
+    messages,
+    temperature: options.temperature ?? (isTopicGen ? 1.0 : 0.7),
+  };
+  const maxTokens = options.maxTokens ?? (isTopicGen ? 4000 : undefined);
+  if (maxTokens) body.max_tokens = maxTokens;
+  const useJson = options.json ?? isTopicGen;
+  if (useJson) body.response_format = { type: "json_object" };
   const response = await fetch("https://api.deepseek.com/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({
-      model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.7,
-    }),
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) throw new Error(`DeepSeek API error: ${response.status}`);
@@ -94,41 +112,9 @@ async function deepseek(prompt: string): Promise<string> {
   return data.choices[0].message.content;
 }
 
-// ---- Generate Topics (ADR-013: draft -> review -> save) ----
-
-async function deepseekGeneration(systemPrompt: string, userPrompt: string): Promise<string> {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured.");
-  const response = await fetch("https://api.deepseek.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      temperature: 1.0,
-      max_tokens: 4000,
-      response_format: { type: "json_object" },
-    }),
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!response.ok) throw new Error(`DeepSeek API error: ${response.status}`);
-  const data: unknown = await response.json();
-  if (
-    !isRecord(data) ||
-    !Array.isArray(data.choices) ||
-    !isRecord(data.choices[0]) ||
-    !isRecord(data.choices[0].message) ||
-    typeof data.choices[0].message.content !== "string"
-  ) {
-    throw new Error("Unexpected DeepSeek response.");
-  }
-  return data.choices[0].message.content;
+// Backwards-compatible alias used by the Stage 1 draw.
+async function deepseek(prompt: string): Promise<string> {
+  return deepseekGeneration(undefined, prompt);
 }
 
 async function reserveTopicPlan(count: number): Promise<TopicSlot[]> {

@@ -102,7 +102,10 @@ export function validateStage1Assignments(
 
 // ---- Stage 2 validation (ADR-004) ----
 // Each accepted Stage 1 pair (topic -> presenter) is assigned to exactly one date,
-// one pair per date, and every date gets exactly one pair.
+// one pair per date, and every date gets exactly one pair. The order is segmented:
+// with N presenters and D dates (N <= D <= 2N), days 1..N present everyone once,
+// days 1..D-N are the presenters Stage 1 gave two topics, and days N+1..D repeat
+// those presenters in an independent shuffle. No presenter talks back-to-back.
 export interface Stage2DateLike {
   id: string;
   date?: string;
@@ -130,6 +133,27 @@ function orderedDates<T extends Stage2DateLike>(dates: T[]): T[] {
       );
     })
     .map((entry) => entry.date);
+}
+
+function presenterCounts(pairs: Array<{ presenterId: string }>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const pair of pairs) {
+    counts.set(pair.presenterId, (counts.get(pair.presenterId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function shuffled<T>(items: T[], random: () => number): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function presenterName(presenterNames: Record<string, string>, presenterId: string): string {
+  return presenterNames[presenterId] ?? presenterId;
 }
 
 export function findBackToBackConflicts(
@@ -209,11 +233,102 @@ export function validateStage2(
   for (const key of requiredPairs) {
     if (!seenPairs.has(key)) errors.push(`Accepted pair not assigned to a date: ${key}`);
   }
+
+  // Segmented order: days 1..N everyone once, the opening D-N days are the
+  // two-topic presenters, and days N+1..D repeat them (any order).
+  if (dates.length > 0 && stage1Pairs.length > 0 && assignments.length === dates.length) {
+    const counts = presenterCounts(stage1Pairs);
+    const presenterCount = counts.size;
+    const repeatCount = dates.length - presenterCount;
+    const doubles = new Set(
+      [...counts.entries()].filter(([, count]) => count === 2).map(([id]) => id),
+    );
+    const overAssigned = [...counts.entries()].filter(([, count]) => count > 2);
+    if (repeatCount < 0 || doubles.size !== repeatCount) {
+      for (const [presenterId, count] of overAssigned) {
+        errors.push(
+          `${presenterName(presenterNames, presenterId)} has ${count} Stage 1 topics; a segmented Stage 2 order needs 1–2 topics per presenter.`,
+        );
+      }
+      if (overAssigned.length === 0) {
+        errors.push(
+          `Stage 1 assignments do not fit a segmented Stage 2 order for ${dates.length} dates and ${presenterCount} presenters.`,
+        );
+      }
+    } else {
+      const presenterByDate = new Map<string, string>();
+      for (const a of assignments) {
+        if (!presenterByDate.has(a.dateId)) presenterByDate.set(a.dateId, a.presenterId);
+      }
+      const sequence = orderedDates(dates).map((d) => presenterByDate.get(d.id));
+      if (sequence.every((presenterId): presenterId is string => typeof presenterId === "string")) {
+        const firstSegment = sequence.slice(0, presenterCount);
+        const repeatSegment = sequence.slice(presenterCount);
+        const seenFirst = new Set<string>();
+        const duplicateFirst = new Set<string>();
+        for (const presenterId of firstSegment) {
+          if (seenFirst.has(presenterId)) duplicateFirst.add(presenterId);
+          seenFirst.add(presenterId);
+        }
+        for (const presenterId of duplicateFirst) {
+          errors.push(
+            `${presenterName(presenterNames, presenterId)} presents more than once in the first ${presenterCount} days, before everyone has presented once.`,
+          );
+        }
+        for (const presenterId of counts.keys()) {
+          if (!seenFirst.has(presenterId)) {
+            errors.push(
+              `${presenterName(presenterNames, presenterId)} does not present in the first ${presenterCount} days.`,
+            );
+          }
+        }
+        if (repeatCount > 0) {
+          for (const presenterId of new Set(sequence.slice(0, repeatCount))) {
+            if (!doubles.has(presenterId)) {
+              errors.push(
+                `${presenterName(presenterNames, presenterId)} presents in the opening days but has only one Stage 1 topic; those days are for presenters with two topics.`,
+              );
+            }
+          }
+          const seenRepeats = new Set<string>();
+          const duplicateRepeats = new Set<string>();
+          for (const presenterId of repeatSegment) {
+            if (seenRepeats.has(presenterId)) duplicateRepeats.add(presenterId);
+            seenRepeats.add(presenterId);
+            if (!doubles.has(presenterId)) {
+              errors.push(
+                `${presenterName(presenterNames, presenterId)} has one Stage 1 topic but presents again in the repeat days; repeat days are only for presenters with two topics.`,
+              );
+            }
+          }
+          for (const presenterId of duplicateRepeats) {
+            errors.push(
+              `${presenterName(presenterNames, presenterId)} presents more than once in the repeat days.`,
+            );
+          }
+          for (const presenterId of doubles) {
+            if (!seenRepeats.has(presenterId)) {
+              errors.push(
+                `${presenterName(presenterNames, presenterId)} has two Stage 1 topics but does not repeat in the repeat days.`,
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
   errors.push(...validateNoBackToBack(assignments, dates, presenterNames));
   return errors;
 }
 
-/** Arranges accepted pairs across dates with no presenter on consecutive dates. */
+/**
+ * Arranges accepted pairs into the segmented order: days 1..N present everyone
+ * once (two-topic presenters first), days N+1..D repeat the two-topic presenters
+ * in an independent shuffle. Within each segment presenters are distinct, so the
+ * only possible back-to-back talk is across the segment boundary, which the
+ * repeat shuffle rejects.
+ */
 export function arrangeStage2Assignments(
   pairs: Array<{ topicId: string; presenterId: string }>,
   dates: Stage2DateLike[],
@@ -229,58 +344,77 @@ export function arrangeStage2Assignments(
     };
   }
   const ordered = orderedDates(dates);
-  const counts = new Map<string, number>();
-  for (const pair of pairs) {
-    counts.set(pair.presenterId, (counts.get(pair.presenterId) ?? 0) + 1);
-  }
-  const maxAllowed = Math.ceil(ordered.length / 2);
+  const counts = presenterCounts(pairs);
   for (const [presenterId, count] of counts) {
-    if (count > maxAllowed) {
-      const name = presenterNames[presenterId] ?? presenterId;
+    if (count > 2) {
+      const name = presenterName(presenterNames, presenterId);
       return {
         assignments: [],
-        error: `No arrangement avoids back-to-back presentations: ${name} has ${count} slots out of ${ordered.length}, so at most ${maxAllowed} can be placed without sitting next to themselves. Reduce that presenter's topics or redistribute topics among presenters.`,
+        error: `${name} has ${count} topics; a segmented Stage 2 order needs 1–2 topics per presenter. Redistribute topics among presenters.`,
       };
     }
   }
-
-  const remaining = [...pairs];
-  for (let i = remaining.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
-  }
-  const arranged: Array<{ topicId: string; presenterId: string; dateId: string }> = [];
-
-  const place = (dateIndex: number, lastPresenterId: string | null): boolean => {
-    if (dateIndex === ordered.length) return true;
-    const triedPresenters = new Set<string>();
-    for (let i = 0; i < remaining.length; i += 1) {
-      const candidate = remaining[i];
-      if (candidate.presenterId === lastPresenterId) continue;
-      if (triedPresenters.has(candidate.presenterId)) continue;
-      triedPresenters.add(candidate.presenterId);
-      remaining.splice(i, 1);
-      arranged.push({ ...candidate, dateId: ordered[dateIndex].id });
-      if (place(dateIndex + 1, candidate.presenterId)) return true;
-      arranged.pop();
-      remaining.splice(i, 0, candidate);
-    }
-    return false;
-  };
-
-  if (!place(0, null)) {
+  const presenterCount = counts.size;
+  const repeatCount = ordered.length - presenterCount;
+  const doubles = [...counts.entries()].filter(([, count]) => count === 2).map(([id]) => id);
+  const singles = [...counts.entries()].filter(([, count]) => count === 1).map(([id]) => id);
+  if (repeatCount < 0 || doubles.length !== repeatCount) {
     return {
       assignments: [],
       error:
-        "No arrangement avoids back-to-back presentations for these pairs and dates. Reduce a presenter's topics or redistribute topics among presenters.",
+        "Stage 1 assignments do not fit a segmented Stage 2 order for these dates. Redistribute topics among presenters.",
     };
   }
+
+  const pairsByPresenter = new Map<string, Array<{ topicId: string; presenterId: string }>>();
+  for (const pair of pairs) {
+    const list = pairsByPresenter.get(pair.presenterId) ?? [];
+    list.push(pair);
+    pairsByPresenter.set(pair.presenterId, list);
+  }
+  // For two-topic presenters the shuffle decides which topic comes first.
+  const firstByPresenter = new Map<string, { topicId: string; presenterId: string }>();
+  const repeatByPresenter = new Map<string, { topicId: string; presenterId: string }>();
+  for (const presenterId of doubles) {
+    const [first, repeat] = shuffled(pairsByPresenter.get(presenterId)!, random);
+    firstByPresenter.set(presenterId, first);
+    repeatByPresenter.set(presenterId, repeat);
+  }
+
+  const segment1 = [
+    ...shuffled(doubles, random).map((presenterId) => firstByPresenter.get(presenterId)!),
+    ...shuffled(singles, random).map((presenterId) => pairsByPresenter.get(presenterId)![0]),
+  ];
+
+  let repeatIds = shuffled(doubles, random);
+  if (repeatIds.length > 0) {
+    const lastFirstPresenter = segment1[segment1.length - 1].presenterId;
+    let attempts = 0;
+    while (repeatIds[0] === lastFirstPresenter && attempts < 20) {
+      repeatIds = shuffled(doubles, random);
+      attempts += 1;
+    }
+    if (repeatIds[0] === lastFirstPresenter) {
+      if (repeatIds.length === 1) {
+        const name = presenterName(presenterNames, repeatIds[0]);
+        return {
+          assignments: [],
+          error: `No arrangement avoids back-to-back presentations: ${name} is the only presenter and would present on consecutive days. Redistribute topics among presenters.`,
+        };
+      }
+      // Rotating puts a different (distinct) presenter first, clearing the boundary.
+      repeatIds = [...repeatIds.slice(1), repeatIds[0]];
+    }
+  }
+
+  const sequence = [...segment1, ...repeatIds.map((presenterId) => repeatByPresenter.get(presenterId)!)];
+  const arranged = sequence.map((pair, index) => ({ ...pair, dateId: ordered[index].id }));
   const errors = validateStage2(arranged, ordered, pairs, presenterNames);
   if (errors.length > 0) return { assignments: [], error: errors.join(" ") };
   return { assignments: arranged, error: null };
 }
 
-/** Orders accepted pairs so no presenter appears on adjacent slots (undated Stage 2). */
+/** Orders accepted pairs into the segmented Stage 2 order (undated Stage 2). */
 export function arrangeStage2Sequence(
   pairs: Array<{ topicId: string; presenterId: string }>,
   presenterNames: Record<string, string> = {},
@@ -348,6 +482,22 @@ export function planDateAttachment(
         error: `No back-to-back presenting: ${name} would present on consecutive dates. Change the slot order before attaching dates. Nothing changed.`,
       };
     }
+  }
+  const segmentErrors = validateStage2(
+    slots.map((slot, index) => ({
+      topicId: slot.topicId,
+      presenterId: slot.presenterId,
+      dateId: dates[index].id,
+    })),
+    dates,
+    slots.map((slot) => ({ topicId: slot.topicId, presenterId: slot.presenterId })),
+    presenterNames,
+  );
+  if (segmentErrors.length > 0) {
+    return {
+      attachments: [],
+      error: `${segmentErrors[0]} Change the slot order before attaching dates. Nothing changed.`,
+    };
   }
   return {
     attachments: slots.map((slot, index) => ({

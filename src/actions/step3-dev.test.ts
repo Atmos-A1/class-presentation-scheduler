@@ -54,7 +54,10 @@ describeDev("step 3 on the development database", () => {
       updated_at: now,
     });
 
-    const presenterIds = Array.from({ length: 5 }, () => randomUUID());
+    // Segmented Stage 2 needs 1–2 topics per presenter: 30 topics over 20
+    // presenters (10 with two topics, 10 with one); smaller sprints keep 5.
+    const presenterCount = topicCount === 30 ? 20 : 5;
+    const presenterIds = Array.from({ length: presenterCount }, () => randomUUID());
     createdPresenters.push(...presenterIds);
     await db.insert(presenters).values(
       presenterIds.map((id, index) => ({

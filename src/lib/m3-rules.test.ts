@@ -119,8 +119,11 @@ describe("no back-to-back presenting", () => {
     const arranged = arrangeStage2Assignments(pairs, dates, { p1: "Amara" }, () => 0.5);
     expect(arranged.error).toBeNull();
     expect(arranged.assignments).toHaveLength(3);
+    // N=2, D=3: the two-topic presenter (p1) opens and repeats last.
+    expect(arranged.assignments.map((a) => a.presenterId)).toEqual(["p1", "p2", "p1"]);
     expect(findBackToBackConflicts(arranged.assignments, dates)).toEqual([]);
     expect(validateNoBackToBack(arranged.assignments, dates)).toEqual([]);
+    expect(validateStage2(arranged.assignments, dates, pairs, { p1: "Amara" })).toEqual([]);
   });
 
   it("reports when back-to-back cannot be avoided", () => {
@@ -192,32 +195,204 @@ describe("Stage 2 error messages", () => {
   });
 });
 
+describe("segmented Stage 2 order", () => {
+  function segmentedFixture(presenterCount: number, dateCount: number) {
+    const repeatCount = dateCount - presenterCount;
+    const pairs: Array<{ topicId: string; presenterId: string }> = [];
+    for (let i = 1; i <= presenterCount; i += 1) {
+      pairs.push({ topicId: `p${i}-a`, presenterId: `p${i}` });
+      if (i <= repeatCount) pairs.push({ topicId: `p${i}-b`, presenterId: `p${i}` });
+    }
+    const dates = Array.from({ length: dateCount }, (_, i) => ({
+      id: `d${i + 1}`,
+      date: `2027-01-${String((i % 28) + 1).padStart(2, "0")}`,
+      position: i + 1,
+    }));
+    const names = Object.fromEntries(
+      Array.from({ length: presenterCount }, (_, i) => [`p${i + 1}`, `Presenter ${i + 1}`]),
+    );
+    const doubles = new Set(Array.from({ length: repeatCount }, (_, i) => `p${i + 1}`));
+    return { pairs, dates, names, doubles, presenterCount, dateCount, repeatCount };
+  }
+
+  function expectSegmented(
+    assignments: Array<{ presenterId: string; dateId: string }>,
+    fixture: ReturnType<typeof segmentedFixture>,
+  ) {
+    const byDate = new Map(assignments.map((a) => [a.dateId, a.presenterId]));
+    const sequence = fixture.dates.map((d) => byDate.get(d.id)!);
+    expect(new Set(sequence.slice(0, fixture.presenterCount)).size).toBe(fixture.presenterCount);
+    expect(new Set(sequence.slice(0, fixture.repeatCount))).toEqual(fixture.doubles);
+    expect(new Set(sequence.slice(fixture.presenterCount))).toEqual(fixture.doubles);
+    for (let i = 1; i < sequence.length; i += 1) {
+      expect(sequence[i]).not.toBe(sequence[i - 1]);
+    }
+    return sequence;
+  }
+
+  it("D=30, N=20: everyone once in days 1-20, the ten two-topic presenters repeat in days 21-30", () => {
+    const fixture = segmentedFixture(20, 30);
+    for (const random of [() => 0.5, () => 0, () => 0.99]) {
+      const result = arrangeStage2Assignments(fixture.pairs, fixture.dates, fixture.names, random);
+      expect(result.error).toBeNull();
+      expect(validateStage2(result.assignments, fixture.dates, fixture.pairs, fixture.names)).toEqual([]);
+      expectSegmented(result.assignments, fixture);
+    }
+  });
+
+  it("D=N: nobody repeats", () => {
+    const fixture = segmentedFixture(4, 4);
+    const result = arrangeStage2Assignments(fixture.pairs, fixture.dates, fixture.names, () => 0.5);
+    expect(result.error).toBeNull();
+    const sequence = expectSegmented(result.assignments, fixture);
+    expect(new Set(sequence).size).toBe(4);
+    expect(validateStage2(result.assignments, fixture.dates, fixture.pairs, fixture.names)).toEqual([]);
+  });
+
+  it("D=2N: everyone presents twice, once in each segment", () => {
+    const fixture = segmentedFixture(4, 8);
+    const result = arrangeStage2Assignments(fixture.pairs, fixture.dates, fixture.names, () => 0.5);
+    expect(result.error).toBeNull();
+    expectSegmented(result.assignments, fixture);
+    expect(validateStage2(result.assignments, fixture.dates, fixture.pairs, fixture.names)).toEqual([]);
+  });
+
+  it("D=N+1: the sole two-topic presenter opens and closes", () => {
+    const fixture = segmentedFixture(4, 5);
+    const result = arrangeStage2Assignments(fixture.pairs, fixture.dates, fixture.names, () => 0.5);
+    expect(result.error).toBeNull();
+    const sequence = expectSegmented(result.assignments, fixture);
+    expect(sequence[0]).toBe("p1");
+    expect(sequence[4]).toBe("p1");
+  });
+
+  it("N=2, D=4: both presenters present twice and never back-to-back", () => {
+    const fixture = segmentedFixture(2, 4);
+    for (let run = 0; run < 20; run += 1) {
+      const result = arrangeStage2Assignments(fixture.pairs, fixture.dates, fixture.names);
+      expect(result.error).toBeNull();
+      expectSegmented(result.assignments, fixture);
+      expect(validateStage2(result.assignments, fixture.dates, fixture.pairs, fixture.names)).toEqual([]);
+    }
+  });
+
+  it("allows the repeat order to match the first segment order", () => {
+    const fixture = segmentedFixture(2, 4);
+    const assignments = [
+      { topicId: "p1-a", presenterId: "p1", dateId: "d1" },
+      { topicId: "p2-a", presenterId: "p2", dateId: "d2" },
+      { topicId: "p1-b", presenterId: "p1", dateId: "d3" },
+      { topicId: "p2-b", presenterId: "p2", dateId: "d4" },
+    ];
+    expect(validateStage2(assignments, fixture.dates, fixture.pairs, fixture.names)).toEqual([]);
+  });
+
+  it("undated sequence uses the same segmented order", () => {
+    const fixture = segmentedFixture(20, 30);
+    const result = arrangeStage2Sequence(fixture.pairs, fixture.names, () => 0.5);
+    expect(result.error).toBeNull();
+    const assignments = result.sequence.map((pair, i) => ({ ...pair, dateId: fixture.dates[i].id }));
+    expectSegmented(assignments, fixture);
+  });
+
+  it("rejects a two-topic presenter repeating before everyone has presented once", () => {
+    const fixture = segmentedFixture(3, 4);
+    const assignments = [
+      { topicId: "p1-a", presenterId: "p1", dateId: "d1" },
+      { topicId: "p1-b", presenterId: "p1", dateId: "d2" },
+      { topicId: "p2-a", presenterId: "p2", dateId: "d3" },
+      { topicId: "p3-a", presenterId: "p3", dateId: "d4" },
+    ];
+    const errors = validateStage2(assignments, fixture.dates, fixture.pairs, fixture.names).join(" ");
+    expect(errors).toContain("more than once in the first 3 days");
+    expect(errors).toContain("Presenter 1");
+  });
+
+  it("rejects a one-topic presenter in the repeat days", () => {
+    const fixture = segmentedFixture(3, 4);
+    const assignments = [
+      { topicId: "p1-a", presenterId: "p1", dateId: "d1" },
+      { topicId: "p2-a", presenterId: "p2", dateId: "d2" },
+      { topicId: "p1-b", presenterId: "p1", dateId: "d3" },
+      { topicId: "p3-a", presenterId: "p3", dateId: "d4" },
+    ];
+    const errors = validateStage2(assignments, fixture.dates, fixture.pairs, fixture.names).join(" ");
+    expect(errors).toContain("presents again in the repeat days");
+    expect(errors).toContain("Presenter 3");
+  });
+
+  it("rejects a one-topic presenter in the opening days", () => {
+    const fixture = segmentedFixture(3, 4);
+    const assignments = [
+      { topicId: "p2-a", presenterId: "p2", dateId: "d1" },
+      { topicId: "p1-a", presenterId: "p1", dateId: "d2" },
+      { topicId: "p3-a", presenterId: "p3", dateId: "d3" },
+      { topicId: "p1-b", presenterId: "p1", dateId: "d4" },
+    ];
+    const errors = validateStage2(assignments, fixture.dates, fixture.pairs, fixture.names).join(" ");
+    expect(errors).toContain("opening days");
+    expect(errors).toContain("Presenter 2");
+  });
+
+  it("rejects back-to-back talks across the segment boundary", () => {
+    const fixture = segmentedFixture(2, 4);
+    const assignments = [
+      { topicId: "p1-a", presenterId: "p1", dateId: "d1" },
+      { topicId: "p2-a", presenterId: "p2", dateId: "d2" },
+      { topicId: "p2-b", presenterId: "p2", dateId: "d3" },
+      { topicId: "p1-b", presenterId: "p1", dateId: "d4" },
+    ];
+    const errors = validateStage2(assignments, fixture.dates, fixture.pairs, fixture.names).join(" ");
+    expect(errors).toContain("Back-to-back presenting is not allowed");
+    expect(errors).toContain("Presenter 2");
+  });
+});
+
 describe("undated Stage 2 and date attachment", () => {
   it("orders a 30-topic sprint without adjacent presenters", () => {
-    const pairs = Array.from({ length: 30 }, (_, i) => ({
-      topicId: `t${i + 1}`,
-      presenterId: `p${(i % 5) + 1}`,
-    }));
-    const names = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`p${n}`, `Presenter ${n}`]));
+    // N=20, D=30: p1..p10 have two topics, p11..p20 have one.
+    const pairs = [
+      ...Array.from({ length: 10 }, (_, i) => ({ topicId: `d${i + 1}a`, presenterId: `p${i + 1}` })),
+      ...Array.from({ length: 10 }, (_, i) => ({ topicId: `d${i + 1}b`, presenterId: `p${i + 1}` })),
+      ...Array.from({ length: 10 }, (_, i) => ({ topicId: `s${i + 1}`, presenterId: `p${i + 11}` })),
+    ];
+    const names = Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [`p${i + 1}`, `Presenter ${i + 1}`]),
+    );
     const result = arrangeStage2Sequence(pairs, names, () => 0.5);
     expect(result.error).toBeNull();
     expect(result.sequence).toHaveLength(30);
     for (let i = 1; i < result.sequence.length; i += 1) {
       expect(result.sequence[i].presenterId).not.toBe(result.sequence[i - 1].presenterId);
     }
+    const presenters = result.sequence.map((pair) => pair.presenterId);
+    expect(new Set(presenters.slice(0, 20)).size).toBe(20);
+    expect(new Set(presenters.slice(0, 10))).toEqual(
+      new Set(Array.from({ length: 10 }, (_, i) => `p${i + 1}`)),
+    );
+    expect(new Set(presenters.slice(20))).toEqual(
+      new Set(Array.from({ length: 10 }, (_, i) => `p${i + 1}`)),
+    );
   });
 
   it("plans 30 dates onto 30 slots in order", () => {
-    const slots = Array.from({ length: 30 }, (_, i) => ({
+    // Segmented slot order for N=20, D=30: p1..p20, then p1..p10 again.
+    const slotPresenters = [
+      ...Array.from({ length: 20 }, (_, i) => `p${i + 1}`),
+      ...Array.from({ length: 10 }, (_, i) => `p${i + 1}`),
+    ];
+    const slots = slotPresenters.map((presenterId, i) => ({
       id: `s${i + 1}`,
       topicId: `t${i + 1}`,
-      presenterId: `p${(i % 5) + 1}`,
+      presenterId,
     }));
     const dates = Array.from({ length: 30 }, (_, i) => ({
       id: `d${i + 1}`,
       date: `2027-01-${String((i % 28) + 1).padStart(2, "0")}`,
     }));
-    const names = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`p${n}`, `Presenter ${n}`]));
+    const names = Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [`p${i + 1}`, `Presenter ${i + 1}`]),
+    );
     const plan = planDateAttachment(slots, dates, names);
     expect(plan.error).toBeNull();
     expect(plan.attachments).toHaveLength(30);
